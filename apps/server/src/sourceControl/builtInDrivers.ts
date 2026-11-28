@@ -21,11 +21,9 @@ export class SourceControlDrivers extends Context.Service<
   ReadonlyArray<SourceControlDriverEntry>
 >()("t3/sourceControl/builtInDrivers/SourceControlDrivers") {}
 
-const make = Effect.gen(function* () {
-  return yield* Effect.forEach(BUILT_IN_SOURCE_CONTROL_DRIVER_LIST, (driver) =>
-    driver.make.pipe(Effect.map((instance) => ({ driver, instance }))),
-  );
-});
+const make = Effect.forEach(BUILT_IN_SOURCE_CONTROL_DRIVER_LIST, (driver) =>
+  driver.make.pipe(Effect.map((instance) => ({ driver, instance }))),
+);
 
 export const layer = Layer.effect(SourceControlDrivers, make).pipe(
   Layer.provideMerge(ServerSourceControlHost.layer),
