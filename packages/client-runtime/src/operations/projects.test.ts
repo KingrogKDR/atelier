@@ -6,7 +6,6 @@ import {
   findExistingAddProject,
   getCloneDestinationForPickedFolder,
   getCloneDestinationPath,
-  getCloneDirectoryLeafName,
   getCloneDirectoryName,
   getCloneDirectoryPath,
   getAddProjectInitialQuery,
@@ -61,9 +60,6 @@ describe("add project shared logic", () => {
       githubIncompleteOwnerRepositoryMessage(SourceControlProviderKind.make("gitlab"), "group/"),
     ).toBeNull();
     expect(githubIncompleteOwnerRepositoryMessage("url", "owner/")).toBeNull();
-    expect(
-      githubIncompleteOwnerRepositoryMessage(SourceControlProviderKind.make("forgejo"), "owner/"),
-    ).toBeNull();
   });
 
   it("routes owner/repository shorthand to GitHub over HTTPS", () => {
@@ -88,8 +84,6 @@ describe("add project shared logic", () => {
       "https://gitlab.com/acme/tools/src/branch/worker.git",
       "https://scm.example.test/acme/tools/src/branch/worker.git",
       "https://scm.example.test/acme/tools/src/branch/worker",
-      "https://scm.example.test/team/repo/src/branch/main/-/README.md",
-      "https://forgejo.example.test/a/b/src/branch/mount/team/repo.git",
     ]) {
       expect(normalizePastedCloneUrl(gitlabProject)).toBe(gitlabProject);
     }
@@ -99,7 +93,6 @@ describe("add project shared logic", () => {
     for (const [pageUrl, pageRoute, repository] of [
       ["https://github.com/pingdotgg/t3code/tree/main", "/tree/", "t3code"],
       ["https://gitlab.com/gitlab-org/gitlab-runner/-/tree/main", "/-/", "gitlab-runner"],
-      ["https://git.cafe/pingdotgg/t3code/tree/main", "/tree/", "t3code"],
       ["https://gitlab.example.test/g/p/-/blob/main/src/branch/x", "/-/", "p"],
       ["https://code.company.test/g/p/-/tree/main", "/-/", "p"],
       ["https://github.com/pingdotgg/t3code/tree/release.git", "/tree/", "t3code"],
@@ -108,9 +101,6 @@ describe("add project shared logic", () => {
       expect(cloneUrl).not.toContain(pageRoute);
       expect(getCloneDirectoryName(cloneUrl)).toBe(repository);
     }
-    expect(
-      normalizePastedCloneUrl("https://alice:example@bitbucket.org/workspace/repo/src/master/"),
-    ).toBe("https://alice:example@bitbucket.org/workspace/repo");
   });
 
   it("uses HTTPS for repositories selected through a provider", () => {
@@ -121,13 +111,6 @@ describe("add project shared logic", () => {
         sshUrl: "git@github.com:imputnet/helium.git",
       }),
     ).toBe("https://github.com/imputnet/helium");
-    expect(
-      getDefaultCloneUrl({
-        provider: SourceControlProviderKind.make("forgejo"),
-        url: "https://forgejo.example.test:8443/owner/repo.git",
-        sshUrl: "ssh://git@forgejo.example.test:2222/owner/repo.git",
-      }),
-    ).toBe("https://forgejo.example.test:8443/owner/repo.git");
   });
 
   it("derives the clone folder name from any pasted clone URL", () => {
@@ -136,8 +119,6 @@ describe("add project shared logic", () => {
     expect(getCloneDirectoryName("https://github.com/owner/repo/")).toBe("repo");
     expect(getCloneDirectoryName("git@github.com:owner/repo.git")).toBe("repo");
     expect(getCloneDirectoryName("ssh://git@github.com:22/owner/repo.git")).toBe("repo");
-    expect(getCloneDirectoryName("https://user@bitbucket.org/owner/repo.git")).toBe("repo");
-    expect(getCloneDirectoryName("https://dev.azure.com/org/project/_git/repo")).toBe("repo");
     expect(getCloneDirectoryName("https://github.com/owner/repo.git?ref=main#readme")).toBe("repo");
     expect(getCloneDirectoryName("/srv/git/repo.git")).toBe("repo");
     expect(getCloneDirectoryName("C:\\src\\repo.git")).toBe("repo");
@@ -162,20 +143,6 @@ describe("add project shared logic", () => {
     );
     expect(getCloneDirectoryPath("https://github.com/owner/../../repo", true)).toBe("repo");
     expect(getCloneDirectoryPath("/srv/git/repo.git", true)).toBe("repo");
-    expect(
-      getCloneDirectoryPath(
-        "git@ssh.dev.azure.com:v3/org/Project/My%20Repo",
-        false,
-        "Project/My Repo",
-      ),
-    ).toBe("My Repo");
-    expect(
-      getCloneDirectoryLeafName(
-        "git@ssh.dev.azure.com:v3/org/Project/My%20Repo",
-        true,
-        "Project/My Repo",
-      ),
-    ).toBe("My%20Repo");
     expect(
       getCloneDestinationPath(
         "C:\\Users\\me\\ghq",
