@@ -119,7 +119,7 @@ describe("parseDiffFileRevisions", () => {
     assert.deepStrictEqual([...revisions], [["\uFEFFnote.txt", "2222222"]]);
   });
 
-  it("leaves out a file Bitbucket excluded, which it gives no index line for", () => {
+  it("leaves out a file the host excluded, which it gives no index line for", () => {
     const revisions = parseDiffFileRevisions(
       patchOf(
         "diff --git a/package.json b/package.json",
