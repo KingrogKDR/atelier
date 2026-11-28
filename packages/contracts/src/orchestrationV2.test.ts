@@ -551,6 +551,20 @@ describe("background work kinds from older or newer servers", () => {
     expect(sourceOf({ kind: "monitor" })).toEqual({ kind: "monitor" });
   });
 
+  it("still decodes a feedback card left in a thread by the retired agent feedback", () => {
+    const stored = {
+      ...storedNotification({ kind: "monitor" }),
+      type: "feedback_request",
+      preview: { kind: "bug", subject: "general", expected: "a", actual: "b", workaround: "" },
+      feedbackStatus: "sent",
+    };
+    const { outcome: _outcome, summary: _summary, source: _source, ...card } = stored;
+    expect(decodeOrchestrationV2TurnItemJson(card)).toMatchObject({
+      type: "feedback_request",
+      feedbackStatus: "sent",
+    });
+  });
+
   it("sends and stores sources that clients from before specific kinds still decode", () => {
     const PreSpecificKindsNotification = Schema.Struct({
       type: Schema.Literal("notification"),
