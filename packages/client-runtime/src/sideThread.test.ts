@@ -2,7 +2,6 @@ import { ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  resolveMobileSideThreadPresentation,
   resolveSideThreadOpenTarget,
   sideThreadComposer,
   sideThreadKindOf,
@@ -97,12 +96,5 @@ describe("sideThreadOpenIntentOf", () => {
     // Ctrl-click on macOS is the context menu, and the Windows key is not Ctrl.
     expect(sideThreadOpenIntentOf({ ...plain, ctrlKey: true }, true)).toBe("primary");
     expect(sideThreadOpenIntentOf({ ...plain, metaKey: true }, false)).toBe("primary");
-  });
-});
-
-describe("resolveMobileSideThreadPresentation", () => {
-  it("uses the inspector wherever the layout has one, else the full screen", () => {
-    expect(resolveMobileSideThreadPresentation({ inspectorAvailable: true })).toBe("inspector");
-    expect(resolveMobileSideThreadPresentation({ inspectorAvailable: false })).toBe("full-screen");
   });
 });
