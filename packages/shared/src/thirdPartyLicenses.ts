@@ -113,12 +113,9 @@ export function filterThirdPartyLicenseEntries(
 }
 
 const BUNDLE_LABELS: Readonly<Record<string, string>> = {
-  android: "Android",
   assets: msg("Assets"),
   desktop: msg("Desktop"),
   "device-tools": msg("Device tools"),
-  ios: "iOS",
-  mobile: msg("Mobile"),
   server: msg("Server"),
   web: msg("Web"),
 };
@@ -138,11 +135,4 @@ export function formatLicenseBundles(
 
 export function thirdPartyLicenseEntryKey(entry: ThirdPartyLicenseEntry): string {
   return encodeURIComponent(JSON.stringify([entry.kind, entry.name, entry.version]));
-}
-
-export function findThirdPartyLicenseEntry(
-  entries: ReadonlyArray<ThirdPartyLicenseEntry>,
-  key: string,
-): ThirdPartyLicenseEntry | undefined {
-  return entries.find((entry) => thirdPartyLicenseEntryKey(entry) === key);
 }

@@ -74,7 +74,7 @@ export function formatFilePathPosition(position: FilePathPosition): string {
   return `${position.path}:${position.line}${position.column ? `:${position.column}` : ""}`;
 }
 
-export function joinPath(base: string, next: string, separator: "/" | "\\"): string {
+function joinPath(base: string, next: string, separator: "/" | "\\"): string {
   if (separator === "\\") {
     const cleanBase = base.replace(/[\\/]+$/, "");
     return `${cleanBase}\\${next.replaceAll("/", "\\")}`;
