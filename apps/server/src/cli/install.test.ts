@@ -9,7 +9,7 @@ import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 
 import packageJson from "../../package.json" with { type: "json" };
-import { posixLauncherScript } from "../cloud/pinnedRuntime.ts";
+import { posixLauncherScript } from "../service/pinnedRuntime.ts";
 import { installCli, isForegroundProcStat, isForegroundPs, offerCliInstall } from "./install.ts";
 
 const VERSION = packageJson.version;
@@ -206,7 +206,7 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
       ) =>
         provide(
           offerCliInstall({
-            args: options.args ?? ["connect"],
+            args: options.args ?? ["up"],
             interactive: options.interactive ?? true,
             foreground: Effect.succeed(options.foreground ?? true),
             confirm: Effect.andThen(
@@ -225,7 +225,7 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
       yield* offer(false, { env: { npm_config_yes: "true" } });
       yield* offer(false, { args: ["--completions", "zsh"] });
       yield* offer(false, { foreground: false });
-      yield* offer(false, { args: ["connect", "--help"] });
+      yield* offer(false, { args: ["up", "--help"] });
       yield* offer(false, { args: ["--log-level", "debug", "install"] });
       yield* offer(false, { args: ["status", "--json"] });
       yield* offer(false, { args: ["up", "--yes"] });

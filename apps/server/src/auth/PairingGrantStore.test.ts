@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as Queue from "effect/Queue";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import {
   DESKTOP_BOOTSTRAP_TOKEN_WINDOW_MS,
@@ -43,7 +44,7 @@ const layerPairingGrantStore = (
   >,
 ) =>
   PairingGrantStore.layer.pipe(
-    Layer.provide(SqlitePersistence.layerMemory),
+    Layer.provideMerge(SqlitePersistence.layerMemory),
     Layer.provide(layerServerConfig(overrides)),
   );
 
@@ -116,36 +117,19 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PairingGrantStor
     }).pipe(Effect.provide(layerPairingGrantStore())),
   );
 
-  it.effect("requires the bound proof key thumbprint when present", () =>
+  it.effect("refuses an unspent link bound to a T3 Connect device key", () =>
     Effect.gen(function* () {
-      const bootstrapCredentials = yield* PairingGrantStore.PairingGrantStore;
-      const token = yield* bootstrapCredentials.issueOneTimeToken({
-        proofKeyThumbprint: "client-proof-key-thumbprint",
-        scopes: ["orchestration:read"],
-      });
+      const grants = yield* PairingGrantStore.PairingGrantStore;
+      const sql = yield* SqlClient.SqlClient;
+      const issued = yield* grants.issueOneTimeToken();
+      yield* sql`
+        UPDATE auth_pairing_links SET proof_key_thumbprint = 'device-key' WHERE id = ${issued.id}
+      `;
 
-      const missing = yield* Effect.flip(bootstrapCredentials.consume(token.credential));
-      const wrong = yield* Effect.flip(
-        bootstrapCredentials.consume(token.credential, {
-          proofKeyThumbprint: "other-proof-key-thumbprint",
-          requestedScopes: ["access:write"],
-        }),
-      );
-      const forbiddenScope = yield* Effect.flip(
-        bootstrapCredentials.consume(token.credential, {
-          proofKeyThumbprint: "client-proof-key-thumbprint",
-          requestedScopes: ["access:write"],
-        }),
-      );
-      const consumed = yield* bootstrapCredentials.consume(token.credential, {
-        proofKeyThumbprint: "client-proof-key-thumbprint",
-        requestedScopes: ["orchestration:read"],
-      });
+      const refused = yield* Effect.flip(grants.consume(issued.credential));
 
-      expect(missing.message).toContain("proof key mismatch");
-      expect(wrong.message).toContain("proof key mismatch");
-      expect(forbiddenScope._tag).toBe("BootstrapCredentialScopeNotGrantedError");
-      expect(consumed.proofKeyThumbprint).toBe("client-proof-key-thumbprint");
+      expect(refused._tag).toBe("UnavailableBootstrapCredentialError");
+      expect(yield* grants.listActive()).toEqual([]);
     }).pipe(Effect.provide(layerPairingGrantStore())),
   );
 

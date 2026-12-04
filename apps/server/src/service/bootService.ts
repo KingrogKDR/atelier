@@ -586,7 +586,7 @@ const decodeSystemdUnitPaths = Schema.decodeUnknownEffect(
 );
 
 // The manager may not share the installer's environment; JSON preserves spaces in its paths.
-const readSystemdUnitDirectory = Effect.fn("cloud.boot_service.read_systemd_unit_directory")(
+const readSystemdUnitDirectory = Effect.fn("service.boot_service.read_systemd_unit_directory")(
   function* (runner: ProcessRunner.ProcessRunner["Service"]) {
     const result = yield* runner.run({
       command: "busctl",
@@ -609,7 +609,7 @@ const readSystemdUnitDirectory = Effect.fn("cloud.boot_service.read_systemd_unit
 );
 
 /** Where this platform's service manager keeps the unit, whether or not one is installed. */
-export const bootServiceUnitPath = Effect.fn("cloud.boot_service.unit_path")(function* () {
+export const bootServiceUnitPath = Effect.fn("service.boot_service.unit_path")(function* () {
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const homeDir = yield* HostProcess.HomeDirectory;
@@ -808,13 +808,13 @@ export class BootService extends Context.Service<
     readonly uninstall: Effect.Effect<boolean, BootServiceError>;
     readonly status: Effect.Effect<BootServiceStatus, BootServiceError>;
   }
->()("t3/cloud/bootService") {}
+>()("t3/service/bootService") {}
 
 export interface BootServiceHost {
   readonly execPath: string;
 }
 
-export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
+export const make = Effect.fn("service.boot_service.make")(function* (input: {
   readonly baseDir: string;
   readonly logsDir: string;
   readonly cliVersion: string;
@@ -909,7 +909,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   const windowsTask = ["/TN", windowsSession.taskName];
   const schtasks = schtasksPath(windowsSession.systemRoot);
   /** Runs a command that changes the task; a task that is not registered has nothing to change. */
-  const changeWindowsTask = Effect.fn("cloud.boot_service.change_windows_task")(function* (
+  const changeWindowsTask = Effect.fn("service.boot_service.change_windows_task")(function* (
     step: string,
     verb: string,
     flag: string,
@@ -952,7 +952,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
    * Task Scheduler runs its own copy of the task, so an install that starts nothing still
    * registers the new one. A task that was disabled or absent stays stopped.
    */
-  const refreshWindowsTask = Effect.fn("cloud.boot_service.refresh_windows_task")(function* (
+  const refreshWindowsTask = Effect.fn("service.boot_service.refresh_windows_task")(function* (
     unit: string,
   ) {
     const register = (xmlPath: string) =>
@@ -1079,7 +1079,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       Effect.ignore,
     );
 
-  const runStep = Effect.fn("cloud.boot_service.run_step")(function* (
+  const runStep = Effect.fn("service.boot_service.run_step")(function* (
     step: string,
     command: string,
     args: ReadonlyArray<string>,
@@ -1133,7 +1133,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     "print",
     `gui/${uid}/${BOOT_SERVICE_LAUNCHD_LABEL}`,
   ]).pipe(Effect.map(succeeded));
-  const readLaunchdProblems = Effect.fn("cloud.boot_service.read_launchd_problems")(function* () {
+  const readLaunchdProblems = Effect.fn("service.boot_service.read_launchd_problems")(function* () {
     const [loaded, disabled] = yield* Effect.all(
       [launchdJobLoaded, probe("launchctl", ["print-disabled", `gui/${uid}`])],
       { concurrency: "unbounded" },
@@ -1157,7 +1157,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     "--property=Linger",
     "--value",
   ];
-  const readSystemdProblems = Effect.fn("cloud.boot_service.read_systemd_problems")(function* (
+  const readSystemdProblems = Effect.fn("service.boot_service.read_systemd_problems")(function* (
     includeService: boolean,
   ) {
     const [manager, linger] = yield* Effect.all(
@@ -1237,7 +1237,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
 
   // Running means the launcher holds its lock: a task can stay running after the
   // launcher exits, while agents it left behind hold the console host open.
-  const readSchtasksProblems = Effect.fn("cloud.boot_service.read_schtasks_problems")(function* (
+  const readSchtasksProblems = Effect.fn("service.boot_service.read_schtasks_problems")(function* (
     unit: Option.Option<string>,
   ) {
     const [task, running] = yield* Effect.all(
@@ -1278,7 +1278,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   const handOffRestart = (handoff: BootServiceHandoff) =>
     runSteps(handoff.prepare).pipe(Effect.andThen(stopForRestart(handoff.restart, true)));
 
-  const install = Effect.fn("cloud.boot_service.install")(function* (options?: {
+  const install = Effect.fn("service.boot_service.install")(function* (options?: {
     readonly allowDowngrade?: boolean;
     readonly start?: boolean;
   }) {
@@ -1540,10 +1540,10 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     Effect.mapError((cause) =>
       cause._tag === "PlatformError" ? new BootServiceInstallError({ cause }) : cause,
     ),
-    Effect.withSpan("cloud.boot_service.restart"),
+    Effect.withSpan("service.boot_service.restart"),
   );
 
-  const withStopped = Effect.fn("cloud.boot_service.with_stopped")(function* <A, E, R>(
+  const withStopped = Effect.fn("service.boot_service.with_stopped")(function* <A, E, R>(
     operation: Effect.Effect<A, E, R>,
   ): Effect.fn.Return<A, E | BootServiceError, R> {
     if (detectedManager === undefined) return yield* operation;
@@ -1608,7 +1608,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       .pipe(Effect.mapError((cause) => new BootServiceInstallError({ cause })));
     yield* runSteps(manager.finalize);
     return true;
-  }).pipe(Effect.withSpan("cloud.boot_service.uninstall"));
+  }).pipe(Effect.withSpan("service.boot_service.uninstall"));
 
   const status: BootService["Service"]["status"] = Effect.gen(function* () {
     const manager = detectedManager;
@@ -1667,7 +1667,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     };
   }).pipe(
     Effect.mapError((cause) => new BootServiceInstallError({ cause })),
-    Effect.withSpan("cloud.boot_service.status"),
+    Effect.withSpan("service.boot_service.status"),
   );
 
   return BootService.of({ install, restart, withStopped, uninstall, status });

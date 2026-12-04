@@ -89,7 +89,7 @@ interface ServiceLauncherProcess {
 }
 
 export const ServiceLauncherHostProcess = Context.Reference<ServiceLauncherProcess>(
-  "t3/cloud/serviceLauncherHostProcess",
+  "t3/service/serviceLauncherHostProcess",
   {
     defaultValue: () => ({
       connected: process.connected && process.send !== undefined,
@@ -123,9 +123,9 @@ export class ServiceLauncherClient extends Context.Service<
       readonly baseDir: string;
     }) => Effect.Effect<ServerSelfUpdateOutcome | undefined, ServiceLauncherClientError>;
   }
->()("t3/cloud/serviceLauncherClient") {}
+>()("t3/service/serviceLauncherClient") {}
 
-const resolveStartup = Effect.fn("cloud.service_launcher_client.resolve_startup")(
+const resolveStartup = Effect.fn("service.service_launcher_client.resolve_startup")(
   function* (options?: { readonly currentVersion?: string }) {
     const host = yield* ServiceLauncherHostProcess;
     const environment = yield* HostProcess.Environment;
@@ -147,14 +147,14 @@ const resolveStartup = Effect.fn("cloud.service_launcher_client.resolve_startup"
   },
 );
 
-export const resolveServiceLauncherMode = Effect.fn("cloud.service_launcher_client.resolve_mode")(
+export const resolveServiceLauncherMode = Effect.fn("service.service_launcher_client.resolve_mode")(
   function* () {
     const { managed } = yield* resolveStartup();
     return { managed };
   },
 );
 
-export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint_launchers")(
+export const repointLaunchers = Effect.fn("service.service_launcher_client.repoint_launchers")(
   function* (input: { readonly baseDir: string; readonly targetVersion: string }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -243,7 +243,7 @@ export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint
 );
 
 /** Completes when the launcher asks this server to stop, which Windows cannot signal. */
-export const awaitServiceLauncherStop = Effect.fn("cloud.service_launcher_client.await_stop")(
+export const awaitServiceLauncherStop = Effect.fn("service.service_launcher_client.await_stop")(
   function* (options?: { readonly currentVersion?: string }) {
     const startup = yield* resolveStartup(options).pipe(Effect.option);
     if (Option.isNone(startup) || !startup.value.managed) return yield* Effect.never;
@@ -258,7 +258,7 @@ export const awaitServiceLauncherStop = Effect.fn("cloud.service_launcher_client
   },
 );
 
-export const make = Effect.fn("cloud.service_launcher_client.make")(function* (options?: {
+export const make = Effect.fn("service.service_launcher_client.make")(function* (options?: {
   readonly currentVersion?: string;
 }) {
   const { host, context, managed } = yield* resolveStartup(options);

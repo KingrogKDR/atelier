@@ -51,12 +51,11 @@ const layerSessionStore = (
     Layer.provide(layerServerConfig(overrides)),
   );
 
-const relaySessionInput = {
-  subject: "managed-relay-bootstrap",
-  method: "dpop-access-token",
-  proofKeyThumbprint: "relay-proof-key",
+const clientSessionInput = {
+  subject: "one-time-token",
+  method: "bearer-access-token",
   ttl: Duration.hours(1),
-  client: { label: "Relay desktop", deviceType: "desktop" },
+  client: { label: "Phone", deviceType: "mobile" },
 } as const;
 
 const makeDiskSessionStoreLayer = Effect.fn("makeDiskSessionStoreLayer")(function* (
@@ -92,7 +91,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       Effect.gen(function* () {
         const sessions = yield* SessionStore.SessionStore;
         const owner = yield* sessions.issue({ subject: "owner" });
-        const client = yield* sessions.issue(relaySessionInput);
+        const client = yield* sessions.issue(clientSessionInput);
         const ownerInvalidated = yield* Deferred.make<void>();
         yield* sessions
           .awaitInvalidation(owner.sessionId)
@@ -101,14 +100,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
             Effect.forkScoped({ startImmediately: true }),
           );
         const first = yield* sessions
-          .awaitInvalidation(client.sessionId, relaySessionInput.proofKeyThumbprint)
+          .awaitInvalidation(client.sessionId)
           .pipe(Effect.forkScoped({ startImmediately: true }));
         const second = yield* sessions
-          .awaitInvalidation(client.sessionId, relaySessionInput.proofKeyThumbprint)
+          .awaitInvalidation(client.sessionId)
           .pipe(Effect.forkScoped({ startImmediately: true }));
         if (operation === "revoke") yield* sessions.revoke(client.sessionId);
         else if (operation === "revokeAllExcept") yield* sessions.revokeAllExcept(owner.sessionId);
-        else yield* sessions.issue({ ...relaySessionInput, replaceSessionId: client.sessionId });
+        else yield* sessions.issue({ ...clientSessionInput, replaceSessionId: client.sessionId });
         yield* Fiber.join(first);
         yield* Fiber.join(second);
         expect(yield* Deferred.isDone(ownerInvalidated)).toBe(false);
@@ -119,11 +118,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
   it.effect("expires a connected session at its credential deadline", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;
-      const client = yield* sessions.issue(relaySessionInput);
+      const client = yield* sessions.issue(clientSessionInput);
       yield* sessions.markConnected(client.sessionId);
       const invalidated = yield* Deferred.make<void>();
       const watcher = yield* sessions
-        .awaitInvalidation(client.sessionId, relaySessionInput.proofKeyThumbprint)
+        .awaitInvalidation(client.sessionId)
         .pipe(
           Effect.andThen(Deferred.succeed(invalidated, undefined)),
           Effect.forkScoped({ startImmediately: true }),
@@ -133,143 +132,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       yield* TestClock.adjust(Duration.minutes(1));
       yield* Fiber.join(watcher);
       yield* sessions.awaitInvalidation(client.sessionId);
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
-  );
-
-  it.effect.each([
-    { name: "a renewal for the same key", renewal: {}, closesAtMinute: 119 },
-    {
-      name: "a renewal for the same key, on a media ticket",
-      renewal: {},
-      closesAtMinute: 119,
-      ticket: "media",
-    },
-    {
-      name: "a renewal for another key",
-      renewal: { proofKeyThumbprint: "other-proof-key" },
-      closesAtMinute: 60,
-    },
-    {
-      name: "a renewal with fewer scopes",
-      renewal: { scopes: ["orchestration:read"] as const },
-      closesAtMinute: 60,
-    },
-    {
-      name: "a renewal, until the original is revoked",
-      renewal: {},
-      closesAtMinute: 90,
-      revoke: "original",
-    },
-    {
-      name: "a renewal, until the renewal is revoked",
-      renewal: {},
-      closesAtMinute: 90,
-      revoke: "renewal",
-    },
-  ] as const)("closes a DPoP socket at minute $closesAtMinute after $name", (testCase) =>
-    Effect.gen(function* () {
-      const sessions = yield* SessionStore.SessionStore;
-      const client = yield* sessions.issue(relaySessionInput);
-      const invalidated = yield* Deferred.make<void>();
-      // Media tickets carry no proof key, so their routes wait without one.
-      const watched =
-        "ticket" in testCase
-          ? yield* sessions.verifyWebSocketToken(
-              (yield* sessions.issueWebSocketToken(client.sessionId, { audience: "media" })).token,
-            )
-          : {
-              sessionId: client.sessionId,
-              proofKeyThumbprint: relaySessionInput.proofKeyThumbprint,
-            };
-      const watcher = yield* sessions
-        .awaitInvalidation(watched.sessionId, watched.proofKeyThumbprint)
-        .pipe(
-          Effect.andThen(Deferred.succeed(invalidated, undefined)),
-          Effect.forkScoped({ startImmediately: true }),
-        );
-      yield* TestClock.adjust(Duration.minutes(59));
-      const renewal = yield* sessions.issue({ ...relaySessionInput, ...testCase.renewal });
-      yield* TestClock.adjust(Duration.millis((testCase.closesAtMinute - 59) * 60_000 - 1));
-      expect(yield* Deferred.isDone(invalidated)).toBe(false);
-      yield* TestClock.adjust(Duration.millis(1));
-      if ("revoke" in testCase) {
-        yield* sessions.revoke(
-          testCase.revoke === "original" ? client.sessionId : renewal.sessionId,
-        );
-      }
-      yield* Fiber.join(watcher);
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
-  );
-
-  it.effect("keeps a socket on a session renewed in place until its moved deadline", () =>
-    Effect.gen(function* () {
-      const sessions = yield* SessionStore.SessionStore;
-      const renewable = { ttl: Duration.hours(1), renewalWindow: Duration.hours(2) };
-      const client = yield* sessions.issue({ ...relaySessionInput, ...renewable });
-      const invalidated = yield* Deferred.make<void>();
-      const watcher = yield* sessions
-        .awaitInvalidation(client.sessionId, relaySessionInput.proofKeyThumbprint)
-        .pipe(
-          Effect.andThen(Deferred.succeed(invalidated, undefined)),
-          Effect.forkScoped({ startImmediately: true }),
-        );
-      yield* TestClock.adjust(Duration.minutes(90));
-      yield* sessions.renew(client.token, {
-        proofKeyThumbprint: relaySessionInput.proofKeyThumbprint,
-        consumeProof: Effect.void,
-        ...renewable,
-      });
-      yield* TestClock.adjust(Duration.millis(120 * 60_000 - 1));
-      expect(yield* Deferred.isDone(invalidated)).toBe(false);
-      yield* TestClock.adjust(Duration.millis(1));
-      yield* Fiber.join(watcher);
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
-  );
-
-  it.effect("closes a DPoP socket when an earlier renewal in its chain is revoked", () =>
-    Effect.gen(function* () {
-      const sessions = yield* SessionStore.SessionStore;
-      const client = yield* sessions.issue(relaySessionInput);
-      const invalidated = yield* Deferred.make<void>();
-      const watcher = yield* sessions
-        .awaitInvalidation(client.sessionId, relaySessionInput.proofKeyThumbprint)
-        .pipe(
-          Effect.andThen(Deferred.succeed(invalidated, undefined)),
-          Effect.forkScoped({ startImmediately: true }),
-        );
-      yield* TestClock.adjust(Duration.minutes(59));
-      const first = yield* sessions.issue(relaySessionInput);
-      yield* TestClock.adjust(Duration.minutes(59));
-      yield* sessions.issue(relaySessionInput);
-      // Past the first renewal's expiry, so the socket now follows the second.
-      yield* TestClock.adjust(Duration.minutes(2));
-      expect(yield* Deferred.isDone(invalidated)).toBe(false);
-      yield* sessions.revoke(first.sessionId);
-      yield* Fiber.join(watcher);
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
-  );
-
-  it.effect("keeps a renewed DPoP socket when another socket on its expired session closes", () =>
-    Effect.gen(function* () {
-      const sessions = yield* SessionStore.SessionStore;
-      const client = yield* sessions.issue(relaySessionInput);
-      yield* sessions.markConnected(client.sessionId);
-      const invalidated = yield* Deferred.make<void>();
-      const watcher = yield* sessions
-        .awaitInvalidation(client.sessionId, relaySessionInput.proofKeyThumbprint)
-        .pipe(
-          Effect.andThen(Deferred.succeed(invalidated, undefined)),
-          Effect.forkScoped({ startImmediately: true }),
-        );
-      yield* TestClock.adjust(Duration.minutes(59));
-      yield* sessions.issue(relaySessionInput);
-      yield* TestClock.adjust(Duration.minutes(2));
-      // An expired session that loses its last socket is reported as removed, not revoked.
-      yield* sessions.markDisconnected(client.sessionId);
-      yield* TestClock.adjust(Duration.millis(58 * 60_000 - 1));
-      expect(yield* Deferred.isDone(invalidated)).toBe(false);
-      yield* TestClock.adjust(Duration.millis(1));
-      yield* Fiber.join(watcher);
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
   );
 
@@ -548,6 +410,22 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
           [previous.sessionId, unrelated.sessionId].sort(),
         );
       }).pipe(Effect.provide(Layer.mergeAll(layerSessionStore(), SqlitePersistence.layerMemory))),
+  );
+
+  it.effect("treats a stored T3 Connect session as revoked", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const sql = yield* SqlClient.SqlClient;
+      const issued = yield* sessions.issue(clientSessionInput);
+      yield* sql`
+        UPDATE auth_sessions SET method = 'dpop-access-token' WHERE session_id = ${issued.sessionId}
+      `;
+
+      expect((yield* Effect.flip(sessions.verify(issued.token)))._tag).toBe(
+        "SessionTokenRevokedError",
+      );
+      expect(yield* sessions.listActive()).toEqual([]);
+    }).pipe(Effect.provide(Layer.mergeAll(layerSessionStore(), SqlitePersistence.layerMemory))),
   );
 
   it.effect("rejects websocket tokens once the parent session has expired", () =>

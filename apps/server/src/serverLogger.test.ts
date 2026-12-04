@@ -183,17 +183,12 @@ describe("ServerLoggerLive", () => {
     Effect.gen(function* () {
       const { requests } = yield* logInSpanThrough(
         { otlpLogsUrl: "https://collector.example.com/v1/logs" },
-        Effect.logError(
-          Cause.die(
-            new Error("RequestParseError (GET /ws?wsTicket=ticket-secret&dpop=proof-secret)"),
-          ),
-        ),
+        Effect.logError(Cause.die(new Error("RequestParseError (GET /ws?wsTicket=ticket-secret)"))),
       );
 
       const body = requests.map((request) => request.body).join("\n");
-      assert.include(body, "wsTicket=<redacted>&dpop=<redacted>");
+      assert.include(body, "wsTicket=<redacted>");
       assert.notInclude(body, "ticket-secret");
-      assert.notInclude(body, "proof-secret");
     }),
   );
 

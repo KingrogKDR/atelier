@@ -147,7 +147,7 @@ const concatChunks = (chunks: ReadonlyArray<Uint8Array>, length: number): Uint8A
   return bytes;
 };
 
-const fetchReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_release_asset")(function* (
+const fetchReleaseAsset = Effect.fn("service.pinned_runtime.fetch_release_asset")(function* (
   httpClient: HttpClient.HttpClient,
   url: string,
   step: string,
@@ -261,7 +261,7 @@ const fetchReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_release_asset")(
   );
 });
 
-const downloadArchive = Effect.fn("cloud.pinned_runtime.download_archive")(function* (
+const downloadArchive = Effect.fn("service.pinned_runtime.download_archive")(function* (
   input: PinnedRuntimeInstallInput,
 ) {
   const platformKey = cliArchivePlatformKey(input.platform, input.arch);
@@ -294,7 +294,7 @@ const downloadArchive = Effect.fn("cloud.pinned_runtime.download_archive")(funct
   return archive;
 });
 
-const installFromArchive = Effect.fn("cloud.pinned_runtime.install_archive")(function* (
+const installFromArchive = Effect.fn("service.pinned_runtime.install_archive")(function* (
   input: PinnedRuntimeInstallInput,
   stagingDir: string,
   archive: Uint8Array,
@@ -334,7 +334,7 @@ const installFromArchive = Effect.fn("cloud.pinned_runtime.install_archive")(fun
 });
 
 /** The release's archive for this machine and its checksum; fails when the release lists none. */
-const publishedArchive = Effect.fn("cloud.pinned_runtime.published_archive")(function* (
+const publishedArchive = Effect.fn("service.pinned_runtime.published_archive")(function* (
   input: PinnedRuntimeInstallInput,
   platformKey: CliArchivePlatformKey,
 ) {
@@ -368,7 +368,7 @@ export const isUnpublishedRelease = (error: unknown): error is PinnedRuntimeInst
       HttpClientError.isHttpClientError(error.cause) &&
       error.cause.response?.status === 404));
 
-const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(function* (
+const installPinnedRuntime = Effect.fn("service.pinned_runtime.ensure_installed")(function* (
   input: PinnedRuntimeInstallInput,
 ) {
   const { fs } = input;
@@ -560,7 +560,7 @@ export const resolveLauncherPath = Effect.gen(function* () {
  * `t3 update` repoints the launcher it was started through, which may be on neither PATH nor the
  * default bin dir. Unrecorded, the next prune would remove the runtime it now points at.
  */
-export const recordPinnedRuntimeLauncher = Effect.fn("cloud.pinned_runtime.record_launcher")(
+export const recordPinnedRuntimeLauncher = Effect.fn("service.pinned_runtime.record_launcher")(
   function* (input: { readonly baseDir: string; readonly launcher: string }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -603,7 +603,7 @@ export const posixLauncherScript = (executable: string) =>
   `#!/bin/sh\nexec '${executable.replaceAll("'", "'\\''")}' "$@"\n`;
 
 /** The executable a script exactly as {@link posixLauncherScript} writes it runs; never a user's wrapper. */
-export const readPosixLauncherTarget = Effect.fn("cloud.pinned_runtime.read_posix_launcher")(
+export const readPosixLauncherTarget = Effect.fn("service.pinned_runtime.read_posix_launcher")(
   function* (launcher: string) {
     const fs = yield* FileSystem.FileSystem;
     // Stat first so a runtime binary found the same way is never read whole.
@@ -623,7 +623,7 @@ export const readPosixLauncherTarget = Effect.fn("cloud.pinned_runtime.read_posi
  * home's runtime/versions, or, since a script execs the executable and argv0 names it, an unedited
  * {@link posixLauncherScript} that runs it.
  */
-export const findPosixLauncher = Effect.fn("cloud.pinned_runtime.find_posix_launcher")(
+export const findPosixLauncher = Effect.fn("service.pinned_runtime.find_posix_launcher")(
   function* (input: { readonly launchedAs: string; readonly versionsDir: string }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -677,7 +677,7 @@ export const findPosixLauncher = Effect.fn("cloud.pinned_runtime.find_posix_laun
 );
 
 /** Writes {@link posixLauncherScript} at `launcher` in one rename, replacing a legacy symlink rather than writing through it. */
-export const writePosixLauncher = Effect.fn("cloud.pinned_runtime.write_posix_launcher")(
+export const writePosixLauncher = Effect.fn("service.pinned_runtime.write_posix_launcher")(
   function* (input: {
     readonly launcher: string;
     readonly executable: string;
@@ -698,7 +698,7 @@ export const writePosixLauncher = Effect.fn("cloud.pinned_runtime.write_posix_la
 );
 
 /** Where the `t3` launchers written by the install scripts and `t3 update` point. */
-const shellLauncherTargets = Effect.fn("cloud.pinned_runtime.shell_launcher_targets")(function* (
+const shellLauncherTargets = Effect.fn("service.pinned_runtime.shell_launcher_targets")(function* (
   baseDir: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -772,7 +772,7 @@ const shellLauncherTargets = Effect.fn("cloud.pinned_runtime.shell_launcher_targ
  * shows up as `t3 serve`, possibly from another T3 home that runs this home's runtimes. Windows
  * has no symlink launcher, and its `t3.cmd` shim runs the absolute path, so command lines do there.
  */
-const runningExecutables = Effect.fn("cloud.pinned_runtime.running_executables")(function* () {
+const runningExecutables = Effect.fn("service.pinned_runtime.running_executables")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const runner = yield* ProcessRunner.ProcessRunner;
   const platform = yield* HostProcess.Platform;
@@ -811,7 +811,7 @@ const runningExecutables = Effect.fn("cloud.pinned_runtime.running_executables")
     : Option.none<string>();
 });
 
-const selectUnusedRuntimes = Effect.fn("cloud.pinned_runtime.select_unused")(function* (input: {
+const selectUnusedRuntimes = Effect.fn("service.pinned_runtime.select_unused")(function* (input: {
   readonly baseDir: string;
   readonly keep: ReadonlyArray<string>;
   readonly references: ReadonlyArray<string>;
@@ -929,7 +929,7 @@ const selectUnusedRuntimes = Effect.fn("cloud.pinned_runtime.select_unused")(fun
  * and anything published within an hour. Only prune completed runtimes and staging directories
  * untouched for an hour; leave symlinks and unexpected entries untouched.
  */
-export const prunePinnedRuntimes = Effect.fn("cloud.pinned_runtime.prune")(function* (input: {
+export const prunePinnedRuntimes = Effect.fn("service.pinned_runtime.prune")(function* (input: {
   readonly baseDir: string;
   readonly keep: ReadonlyArray<string>;
   readonly references?: ReadonlyArray<string>;
