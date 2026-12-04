@@ -1,23 +1,3 @@
-export const SYSTEM_LANGUAGE = "system";
-
-// Shown in their own language so a user can find theirs from any UI language.
-const NATIVE_LANGUAGE_NAMES: Readonly<Record<string, string>> = {
-  en: "English",
-  de: "Deutsch",
-  es: "Español",
-  fr: "Français",
-  ja: "日本語",
-  ko: "한국어",
-  "pt-BR": "Português (Brasil)",
-  ru: "Русский",
-  sv: "Svenska",
-  zh: "中文（简体）",
-};
-
-export function nativeLanguageName(locale: string): string {
-  return NATIVE_LANGUAGE_NAMES[locale] ?? locale;
-}
-
 // Our `zh` is Simplified, so Traditional tags only match an exact locale.
 const TRADITIONAL_CHINESE = /^zh[-_](hant|tw|hk|mo)\b/;
 
@@ -40,7 +20,7 @@ export function resolveLocale(
 }
 
 /** Keep the matching system tag for regional formats while loading a supported catalog. */
-export function resolveLocaleSelection(
+function resolveLocaleSelection(
   language: string,
   systemLocales: ReadonlyArray<string>,
   supported: ReadonlyArray<string>,

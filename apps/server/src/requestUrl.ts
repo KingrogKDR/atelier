@@ -1,11 +1,7 @@
 import * as Option from "effect/Option";
 import { HttpServerRequest } from "effect/http";
 
-/**
- * `HttpServerRequest.toURL` that honors `X-Forwarded-Proto: https`. Effect 4.1
- * stopped reading it, but TLS-terminating proxies in front of the server
- * (Tailscale Serve, tunnels) rely on it for OAuth, DPoP and pairing URLs.
- */
+// Effect 4.1 stopped reading X-Forwarded-Proto, which TLS proxies like Tailscale Serve rely on.
 export const requestUrl = (request: HttpServerRequest.HttpServerRequest): Option.Option<URL> =>
   HttpServerRequest.toURL(
     request.headers["x-forwarded-proto"] === "https" && request.protocol !== "https"

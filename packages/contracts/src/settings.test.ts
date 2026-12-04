@@ -43,6 +43,10 @@ const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 
+it("still decodes stored server settings that carry the retired guestSharingEnabled flag", () => {
+  expect(decodeServerSettings({ guestSharingEnabled: true })).toEqual(decodeServerSettings({}));
+});
+
 it("drops theme defaults from a client's settings patch", () => {
   expect(
     decodeClientServerSettingsPatch({

@@ -480,7 +480,7 @@ describe("observability", () => {
             },
           }),
         });
-        const url = "/ws?wsTicket=ticket-secret&dpop=proof-secret&clientSurface=web";
+        const url = "/ws?wsTicket=ticket-secret&clientSurface=web";
 
         yield* Effect.annotateCurrentSpan({
           "url.full": `http://127.0.0.1:3773${url}`,
@@ -513,7 +513,7 @@ describe("observability", () => {
           assert.notInclude(text, "ticket-secret");
           assert.notInclude(text, "proof-secret");
         }
-        assert.include(written, "wsTicket=<redacted>&dpop=<redacted>&clientSurface=web");
+        assert.include(written, "wsTicket=<redacted>&clientSurface=web");
         assert.include(exported.join("\n"), "effect.cause");
       }),
     );

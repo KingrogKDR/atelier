@@ -93,7 +93,7 @@ const POSIX_FILE_ROOT_PREFIXES = [
   "/workspaces/",
 ] as const;
 
-export const EXTENSIONLESS_FILE_NAMES: ReadonlySet<string> = new Set([
+const EXTENSIONLESS_FILE_NAMES: ReadonlySet<string> = new Set([
   "Makefile",
   "makefile",
   "GNUmakefile",
@@ -273,7 +273,7 @@ export function splitMarkdownLinkSearchAndHash(value: string): {
 
 /**
  * The decoded path a markdown destination names on the host, before any workspace resolution, or
- * null for a `file:` URL that does not parse. Clients and the guest media route both read it here.
+ * null for a `file:` URL that does not parse. Clients and server asset routes read it here.
  */
 export function markdownDestinationHostPath(source: string): string | null {
   if (/^file:/i.test(source)) {

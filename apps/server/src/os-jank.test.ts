@@ -174,7 +174,7 @@ effectIt.effect(
               "/opt/homebrew/opt/openjdk@17",
               "__T3CODE_ENV_JAVA_HOME_END__",
               "__T3CODE_ENV_T3CODE_FEATURE_FLAGS_START__",
-              "tanstack_source",
+              "secret_providers",
               "__T3CODE_ENV_T3CODE_FEATURE_FLAGS_END__",
             ].join("\n"),
           ),
@@ -199,7 +199,7 @@ effectIt.effect(
 
           assert.equal(missing.JAVA_HOME, "/opt/homebrew/opt/openjdk@17");
           assert.equal(explicit.JAVA_HOME, "/custom/jdk");
-          assert.equal(missing.T3CODE_FEATURE_FLAGS, "tanstack_source");
+          assert.equal(missing.T3CODE_FEATURE_FLAGS, "secret_providers");
           assert.equal(explicit.T3CODE_FEATURE_FLAGS, "");
         }),
       (probe) => Effect.sync(() => probe.mockRestore()),

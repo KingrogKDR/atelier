@@ -179,6 +179,9 @@ interface ApplicationEventRow {
   readonly correlation_id: string | null;
 }
 
+// Guest links are gone; their events stay in old logs, and no schema decodes them any more.
+const RETIRED_GUEST_SHARE_EVENT_TYPE = "thread.guest-share-updated";
+
 const decodeV2EventJson = Schema.decodeUnknownEffect(OrchestrationV2DomainEventJson);
 const encodeV2EventJson = Schema.encodeEffect(OrchestrationV2DomainEventJson);
 const decodeV2StoredEvent = Schema.decodeUnknownEffect(OrchestrationV2StoredEvent);
@@ -445,6 +448,7 @@ const makeEventStore = Effect.gen(function* () {
                     OR (application_event_version = 2 AND aggregate_kind = 'thread')`
           }
         )
+        AND event_type != ${RETIRED_GUEST_SHARE_EVENT_TYPE}
         AND ${sql.and([
           ...(input.threadId === undefined ? [] : [sql`stream_id = ${input.threadId}`]),
           ...(input.commandId === undefined ? [] : [sql`command_id = ${input.commandId}`]),

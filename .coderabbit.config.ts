@@ -26,9 +26,9 @@ const DOC_RULES = [
   {
     files: "docs/internals/04_environment-auth.md",
     applyTo:
-      "{apps/server/src/auth,apps/server/src/mcp,apps/server/src/guest,apps/server/src/assets,apps/server/src/workspace}/**/*.ts",
+      "{apps/server/src/auth,apps/server/src/mcp,apps/server/src/assets,apps/server/src/workspace}/**/*.ts",
     instructions:
-      "Hold auth, MCP, guest link, and filesystem boundary changes to docs/internals/04_environment-auth.md.",
+      "Hold auth, MCP, and filesystem boundary changes to docs/internals/04_environment-auth.md.",
   },
   {
     files: "docs/internals/05_remote.md",
@@ -45,20 +45,20 @@ const DOC_RULES = [
   {
     files: "SECURITY.md",
     applyTo:
-      "{apps/server/src/auth,apps/server/src/mcp,apps/server/src/guest,apps/server/src/assets,apps/server/src/peer,apps/server/src/cloud,apps/server/src/policy,infra/relay/src}/**/*.ts",
+      "{apps/server/src/auth,apps/server/src/mcp,apps/server/src/assets,apps/server/src/peer,apps/server/src/cloud,apps/server/src/policy,infra/relay/src}/**/*.ts",
     instructions:
       "Check security boundary changes against the trust model and real-finding criteria in SECURITY.md.",
   },
   {
     files: "docs/internals/07_server-updates.md",
     applyTo:
-      "apps/server/src/{serviceLauncher.ts,desktopUpdate/**,cloud/serviceSelectionLock.ts,orchestration-v2/ProviderRuntimeRecoveryService.ts,orchestration-v2/RestartContinuation.ts}",
+      "apps/server/src/{serviceLauncher.ts,desktopUpdate/**,service/serviceSelectionLock.ts,orchestration-v2/ProviderRuntimeRecoveryService.ts,orchestration-v2/RestartContinuation.ts}",
     instructions:
       "Hold update, rollback, and restart-recovery changes to docs/internals/07_server-updates.md.",
   },
   {
     files: "docs/internals/08_product-analytics.md",
-    applyTo: "{apps/server/src/telemetry,apps/server/src/feedback}/**/*.ts",
+    applyTo: "apps/server/src/telemetry/**/*.ts",
     instructions:
       "Hold analytics identity, attribution, and privacy boundaries to docs/internals/08_product-analytics.md.",
   },
@@ -74,26 +74,9 @@ const DOC_RULES = [
     instructions: "Hold changed code to the rules in docs/internals/10_web-ui.md.",
   },
   {
-    files: "docs/internals/11_mobile-layout.md",
-    applyTo: "apps/mobile/src/**/*.{ts,tsx}",
-    instructions: "Hold mobile layout and pane changes to docs/internals/11_mobile-layout.md.",
-  },
-  {
-    files: "docs/internals/12_mobile-navigation.md",
-    applyTo: "apps/mobile/{src,modules}/**/*.{ts,tsx,swift,kt}",
-    instructions:
-      "Hold mobile navigation, native header, and media presentation changes to docs/internals/12_mobile-navigation.md.",
-  },
-  {
-    files: "docs/internals/13_mobile-development.md",
-    applyTo: "apps/mobile/{src/lib,modules,scripts}/**/*.{ts,tsx,mts}",
-    instructions:
-      "Hold mobile HMR, native module, and React Compiler changes to docs/internals/13_mobile-development.md.",
-  },
-  {
     files: "docs/internals/14_i18n.md",
     applyTo:
-      "{apps/web/src,apps/mobile/src,apps/desktop/src,packages/client-runtime/src,packages/shared/src}/**/*.{ts,tsx}",
+      "{apps/web/src,apps/desktop/src,packages/client-runtime/src,packages/shared/src}/**/*.{ts,tsx}",
     instructions:
       "Hold user-facing copy and translations to the rules in docs/internals/14_i18n.md.",
   },
@@ -106,10 +89,9 @@ const DOC_RULES = [
   },
   {
     files: "docs/internals/16_performance-regressions.md",
-    applyTo:
-      "{apps/server/src/orchestration-v2,apps/server/integration,apps/mobile/src}/**/*.{ts,tsx}",
+    applyTo: "{apps/server/src/orchestration-v2,apps/server/integration}/**/*.{ts,tsx}",
     instructions:
-      "Hold wire payload, indexing, and mobile animation changes to docs/internals/16_performance-regressions.md.",
+      "Hold wire payload and indexing changes to docs/internals/16_performance-regressions.md.",
   },
   {
     files: "docs/internals/17_scripts.md",

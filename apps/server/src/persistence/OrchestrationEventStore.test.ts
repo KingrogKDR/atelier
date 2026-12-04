@@ -293,6 +293,78 @@ layer("OrchestrationEventStore", (it) => {
     }),
   );
 
+  it.effect("replays past a retired guest-share event left in an old log", () =>
+    Effect.gen(function* () {
+      const eventStore = yield* OrchestrationEventStore.OrchestrationEventStore;
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = ThreadId.make("thread-retired-guest-share");
+      const providerInstanceId = ProviderInstanceId.make("codex");
+      const occurredAt = DateTime.makeUnsafe("2026-01-02T00:00:00.000Z");
+      const baselineSequence = yield* eventStore.latestApplicationSequence;
+      const [created] = yield* eventStore.appendAgentEvents({
+        commandId: CommandId.make("command-retired-guest-share"),
+        events: [
+          {
+            id: EventId.make("event-retired-guest-share-created"),
+            type: "thread.created",
+            threadId,
+            providerInstanceId,
+            occurredAt,
+            payload: {
+              id: threadId,
+              projectId: ProjectId.make("project-retired-guest-share"),
+              title: "Thread",
+              providerInstanceId,
+              modelSelection: { instanceId: providerInstanceId, model: "gpt-5.4" },
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: null,
+              worktreePath: null,
+              activeProviderThreadId: null,
+              lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+              forkedFrom: null,
+              createdBy: "user",
+              creationSource: "web",
+              createdAt: occurredAt,
+              updatedAt: occurredAt,
+              archivedAt: null,
+              settledOverride: null,
+              settledAt: null,
+              lastVisitedAt: null,
+              deletedAt: null,
+            },
+          },
+        ],
+      });
+      yield* sql`
+        INSERT INTO orchestration_events (
+          event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at,
+          command_id, causation_event_id, correlation_id, actor_kind, payload_json, metadata_json,
+          application_event_version
+        )
+        SELECT
+          'event-retired-guest-share-updated', aggregate_kind, stream_id, stream_version + 1,
+          'thread.guest-share-updated', occurred_at, command_id, causation_event_id,
+          correlation_id, actor_kind, payload_json, metadata_json, application_event_version
+        FROM orchestration_events
+        WHERE sequence = ${created!.sequence}
+      `;
+      const replayed = yield* eventStore
+        .readApplicationEvents({
+          afterSequence: baselineSequence,
+          throughSequence: yield* eventStore.latestApplicationSequence,
+        })
+        .pipe(
+          Stream.runCollect,
+          Effect.map((chunk) => Array.from(chunk)),
+        );
+      assert.deepEqual(
+        replayed.map((event) => event.sequence),
+        [created!.sequence],
+      );
+    }),
+  );
+
   it.effect("orders project and V2 agent events in the retained application event source", () =>
     Effect.gen(function* () {
       const eventStore = yield* OrchestrationEventStore.OrchestrationEventStore;
