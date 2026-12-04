@@ -99,7 +99,6 @@ export function mapRemoteEnvironmentError(
         ...detailFromError(error),
         hop: "server",
       });
-    case "EnvironmentConnectApprovalPendingError":
     case "EnvironmentInternalError":
       return new ConnectionTransientError({
         reason: "remote-unavailable",
