@@ -11,7 +11,7 @@ import * as ServerConfig from "../config.ts";
 import { forkParked } from "../serverActivation.ts";
 
 // Retired DPoP and T3 Connect proofs left these markers; installs that ran them still hold some.
-const REPLAY_MARKER_PREFIXES = [
+const RETIRED_REPLAY_MARKER_PREFIXES = [
   "dpop-proof-",
   "cloud-mint-nonce-",
   "cloud-mint-jti-",
@@ -28,7 +28,8 @@ export const pruneExpiredReplayMarkers = Effect.fn("replayMarkers.pruneExpired")
   const cutoff = (yield* Clock.currentTimeMillis) - Duration.toMillis(REPLAY_MARKER_MAX_AGE);
   const markers = (yield* fileSystem.readDirectory(secretsDir)).filter(
     (name) =>
-      name.endsWith(".bin") && REPLAY_MARKER_PREFIXES.some((prefix) => name.startsWith(prefix)),
+      name.endsWith(".bin") &&
+      RETIRED_REPLAY_MARKER_PREFIXES.some((prefix) => name.startsWith(prefix)),
   );
   const [removed, failures] = yield* Effect.partition(markers, (name) => {
     const markerPath = path.join(secretsDir, name);

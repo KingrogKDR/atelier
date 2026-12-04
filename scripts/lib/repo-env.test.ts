@@ -16,7 +16,8 @@ afterEach(() => {
 
 describe("loadRepoEnv", () => {
   it("applies process, root local, and root precedence in that order", () => {
-    const repoRoot = makeTemporaryDirectory();
+    const repoRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3code-repo-env-"));
+    temporaryDirectories.push(repoRoot);
     NodeFS.writeFileSync(
       NodePath.join(repoRoot, ".env"),
       "EXAMPLE_URL=https://root.example.test\nEXAMPLE_TEAM=root\n",
@@ -35,9 +36,3 @@ describe("loadRepoEnv", () => {
     ).toBe("https://ci.example.test");
   });
 });
-
-function makeTemporaryDirectory() {
-  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3code-repo-env-"));
-  temporaryDirectories.push(directory);
-  return directory;
-}

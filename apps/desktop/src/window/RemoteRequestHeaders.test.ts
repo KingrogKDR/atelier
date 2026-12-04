@@ -36,13 +36,11 @@ describe("RemoteRequestHeaders", () => {
         "Sec-Fetch-Dest": "empty",
         "sec-fetch-user": "?1",
         Authorization: "Bearer secret",
-        DPoP: "proof-jwt",
       },
     });
 
     assert.deepEqual(headers, {
       Authorization: "Bearer secret",
-      DPoP: "proof-jwt",
     });
   });
 
