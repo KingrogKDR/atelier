@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -68,7 +69,6 @@ describe("acpPermissionDisposition", () => {
       ),
       "allow",
     );
-    // A multi-folder thread's other folders are writable roots too.
     const tracked: AcpRuntimePolicy = {
       ...policy,
       sandboxPolicy: { type: "workspaceWrite", networkAccess: false },
@@ -124,10 +124,8 @@ describe("acpPermissionDisposition", () => {
         acpPermissionDisposition(autoAcceptEdits, permissionRequest(kind, [{ path: "../up.ts" }])),
         "ask",
       );
-      // Without a location there is no folder to check, so the user decides.
       assert.equal(acpPermissionDisposition(autoAcceptEdits, permissionRequest(kind)), "ask");
     }
-    // A multi-folder thread's other folders count as its own.
     assert.equal(
       acpPermissionDisposition(
         { ...autoAcceptEdits, workspace: { extraRoots: [writableRoot] } },
@@ -146,7 +144,6 @@ describe("acpPermissionDisposition", () => {
       ),
       "ask",
     );
-    // Full access and Auto are not narrowed.
     for (const runtimeMode of ["full-access", "auto"] as const) {
       assert.equal(
         acpPermissionDisposition(
@@ -275,7 +272,6 @@ describe("acpPermissionDisposition", () => {
     for (const toolCall of [
       { locations: inside, content: [{ type: "diff", path: outside, newText: "" }] },
       { locations: inside, rawInput: { path: outside } },
-      // The same key under another spelling still counts.
       { locations: inside, rawInput: { path: "src/a.ts", filePath: outside } },
       { locations: inside, rawInput: { path: "src/a.ts", file_path: outside } },
       { locations: inside, rawInput: { path: 7 } },
@@ -285,7 +281,6 @@ describe("acpPermissionDisposition", () => {
       { locations: inside, content: [{ type: "_t3_unknown", originalType: "_patch", raw: {} }] },
       { locations: inside, content: "diff" },
       { locations: { path: "src/a.ts" } },
-      // A diff that carries a path beside its changes changes both.
       {
         content: [
           { type: "diff", path: outside, changes: [{ operation: "modify", path: "src/a.ts" }] },
@@ -298,7 +293,6 @@ describe("acpPermissionDisposition", () => {
         ],
       },
       { content: [{ type: "diff", changes: [{ operation: "move", path: "src/a.ts" }] }] },
-      // No path at all.
       {},
       { locations: [] },
       { rawInput: "src/a.ts" },
@@ -319,7 +313,6 @@ describe("acpPermissionDisposition", () => {
       );
     assert.equal(edit(256), "allow");
     assert.equal(edit(257), "ask");
-    // The same path named again is one path.
     assert.equal(
       acpPermissionDisposition(
         autoAcceptEdits,
@@ -388,14 +381,17 @@ describe("acpPermissionDisposition", () => {
         "deny",
         "a missing leaf below an escaping directory symlink must not be auto-approved",
       );
-      assert.equal(
-        acpPermissionDisposition(
-          realPolicy,
-          permissionRequest("edit", [{ path: "linked-directory/../escaped-file.ts" }]),
-        ),
-        "deny",
-        "physical symlink traversal must be resolved before parent segments",
-      );
+      // Win32 collapses ".." lexically before following a link, for the agent as well as for policy.
+      if (HostProcess.Platform.defaultValue() !== "win32") {
+        assert.equal(
+          acpPermissionDisposition(
+            realPolicy,
+            permissionRequest("edit", [{ path: "linked-directory/../escaped-file.ts" }]),
+          ),
+          "deny",
+          "physical symlink traversal must be resolved before parent segments",
+        );
+      }
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -460,7 +456,6 @@ describe("acpChangedPathsOfToolCall", () => {
               { operation: "delete", path: "/work/d.ts" },
               { operation: "modify", path: "/work/a.ts" },
               { operation: "move", oldPath: "/work/e.ts", path: "/work/f.ts" },
-              // A copy only reads its source.
               { operation: "copy", oldPath: "/elsewhere/g.ts", path: "/work/g.ts" },
             ],
           },

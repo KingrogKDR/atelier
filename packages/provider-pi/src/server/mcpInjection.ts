@@ -1,6 +1,7 @@
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Schedule from "effect/Schedule";
 
 import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import {
@@ -239,7 +240,10 @@ export const materializePiT3McpExtension = Effect.fn("materializePiT3McpExtensio
         const stagingDir = yield* fs.makeTempDirectoryScoped({ directory: cacheDir });
         const staging = `${stagingDir.replace(/\\/g, "/")}/${PI_T3_MCP_EXTENSION_FILENAME}`;
         yield* fs.writeFileString(staging, PI_T3_MCP_EXTENSION_SOURCE);
-        yield* fs.rename(staging, dest).pipe(Effect.retry({ times: 3 }));
+        // Windows refuses a rename over a file a reader has open, so wait for the reader to finish.
+        yield* fs
+          .rename(staging, dest)
+          .pipe(Effect.retry({ schedule: Schedule.spaced("25 millis"), times: 40 }));
       }),
     );
   }

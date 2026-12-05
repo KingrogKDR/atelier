@@ -2953,7 +2953,7 @@ describe("CursorAdapterV2", () => {
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cursor-attribution-" });
+      const home = yield* makeSdkHome("cursor-attribution-");
       yield* fileSystem.makeDirectory(path.join(home, ".cursor"));
       yield* fileSystem.writeFileString(
         path.join(home, ".cursor", "cli-config.json"),
@@ -3001,9 +3001,8 @@ describe("CursorAdapterV2", () => {
 
   it.live("opens a model added to the account after its workspace already ran an agent", () =>
     Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cursor-new-model-" });
+      const home = yield* makeSdkHome("cursor-new-model-");
       const backend = yield* fakeCursorBackend;
       yield* scopedProcessEnv({
         HOME: home,
@@ -4051,6 +4050,16 @@ const runCursorTaskTurn = Effect.fnUntraced(function* (
     .childThreadId;
   assert.isDefined(childThreadId);
   return { events, childThreadId };
+});
+
+// The SDK keeps its agent store open past close, which Windows will not delete.
+const makeSdkHome = Effect.fn("adapter.test.makeSdkHome")(function* (prefix: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const home = yield* fileSystem.makeTempDirectory({ prefix });
+  yield* Effect.addFinalizer(() =>
+    fileSystem.remove(home, { recursive: true, force: true }).pipe(Effect.ignore),
+  );
+  return home;
 });
 
 const scopedProcessEnv = (values: Record<string, string>) =>
