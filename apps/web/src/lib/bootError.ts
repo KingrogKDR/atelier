@@ -8,7 +8,7 @@ const MAX_CAUSES = 3;
 const MAX_ERROR_CHARS = 6_000;
 const COPY_BLOCKED = "Copy was blocked. The text is selected so you can copy it manually.";
 const UPDATE_DOWNLOAD_FAILED = "The update download failed. Try Download update again.";
-const UPDATE_INSTALL_FAILED = "The update install failed. Try Restart to update again.";
+const UPDATE_INSTALL_FAILED = "The update install failed. Try the update button again.";
 
 export function updateActionFor(state: DesktopUpdateState | null | undefined) {
   switch (state?.status) {
@@ -180,7 +180,8 @@ function mountUpdateButton(
     if (action?.kind === "download") button.textContent = "Download update";
     if (action?.kind === "downloading")
       button.textContent = `Downloading update (${action.percent}%)`;
-    if (action?.kind === "install") button.textContent = "Restart to update";
+    if (action?.kind === "install")
+      button.textContent = state.installsFromDiskImage ? "Quit to update" : "Restart to update";
     const failure = !action
       ? ""
       : state.errorContext === "download"

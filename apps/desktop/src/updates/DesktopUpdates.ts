@@ -799,9 +799,6 @@ export const make = Effect.gen(function* () {
         reduceDesktopUpdateStateOnDownloadComplete(current, state.availableVersion ?? ""),
       );
       yield* logUpdaterInfo("update downloaded", { version: state.availableVersion });
-      if (!(yield* electronShell.openPath(destination))) {
-        yield* logUpdaterWarning("Could not open the downloaded update disk image.");
-      }
       return { accepted: true, completed: true };
     }).pipe(
       Effect.catchTags({
@@ -920,6 +917,7 @@ export const make = Effect.gen(function* () {
         disabledReason.value === Option.getOrUndefined(channelBlockedReason(channel))
           ? { channelBlockedByPolicy: true as const }
           : {}),
+        ...(unsignedMac ? { installsFromDiskImage: true as const } : {}),
         ...Option.match(notAppliedVersion, {
           onNone: () => ({}),
           onSome: (version) => ({ notAppliedVersion: version }),

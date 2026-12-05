@@ -735,48 +735,53 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(makeHarness({ unsignedMac: true }).layer)),
   );
 
-  it.effect("downloads and opens the arch-matching dmg on an unsigned Mac", () => {
-    const harness = makeHarness({ unsignedMac: true });
-    const files = [
-      { url: "T3-Code-1.2.4-arm64.zip", sha512: "arm64zip", size: 1 },
-      { url: "T3-Code-1.2.4-arm64.dmg", sha512: "arm64dmg", size: 1 },
-      { url: "T3-Code-1.2.4-x64.zip", sha512: "x64zip", size: 1 },
-      { url: "T3-Code-1.2.4-x64.dmg", sha512: "x64dmg", size: 1 },
-    ];
+  it.effect(
+    "downloads the arch-matching dmg and opens it once, at install, on an unsigned Mac",
+    () => {
+      const harness = makeHarness({ unsignedMac: true });
+      const files = [
+        { url: "T3-Code-1.2.4-arm64.zip", sha512: "arm64zip", size: 1 },
+        { url: "T3-Code-1.2.4-arm64.dmg", sha512: "arm64dmg", size: 1 },
+        { url: "T3-Code-1.2.4-x64.zip", sha512: "x64zip", size: 1 },
+        { url: "T3-Code-1.2.4-x64.dmg", sha512: "x64dmg", size: 1 },
+      ];
 
-    return Effect.scoped(
-      Effect.gen(function* () {
-        const updates = yield* DesktopUpdates.DesktopUpdates;
-        yield* updates.configure;
-        harness.emit("update-available", { version: "1.2.4", files });
-        yield* flushCallbacks;
-        yield* updates.requestConfirmation;
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          harness.emit("update-available", { version: "1.2.4", files });
+          yield* flushCallbacks;
+          yield* updates.requestConfirmation;
 
-        const downloaded = yield* updates.download;
-        assert.isTrue(downloaded.completed);
-        const environment = yield* DesktopEnvironment.DesktopEnvironment;
-        const destination = environment.path.join(
-          harness.homeDirectory,
-          "Downloads",
-          "T3-Code-1.2.4-x64.dmg",
-        );
-        assert.deepEqual(harness.dmgDownloads, [
-          { url: "http://localhost:4141/T3-Code-1.2.4-x64.dmg", destination, sha512: "x64dmg" },
-        ]);
-        assert.deepEqual(harness.openedPaths, [destination]);
-        assert.equal(harness.downloadCount(), 0);
-        assert.equal((yield* updates.getState).status, "downloaded");
+          const downloaded = yield* updates.download;
+          assert.isTrue(downloaded.completed);
+          const environment = yield* DesktopEnvironment.DesktopEnvironment;
+          const destination = environment.path.join(
+            harness.homeDirectory,
+            "Downloads",
+            "T3-Code-1.2.4-x64.dmg",
+          );
+          assert.deepEqual(harness.dmgDownloads, [
+            { url: "http://localhost:4141/T3-Code-1.2.4-x64.dmg", destination, sha512: "x64dmg" },
+          ]);
+          assert.deepEqual(harness.openedPaths, []);
+          assert.equal(harness.downloadCount(), 0);
+          const downloadedState = yield* updates.getState;
+          assert.equal(downloadedState.status, "downloaded");
+          assert.isTrue(downloadedState.installsFromDiskImage);
 
-        const installed = yield* updates.install;
-        assert.isTrue(installed.accepted);
-        assert.deepEqual(harness.openedPaths, [destination, destination]);
-        assert.deepEqual(harness.installSteps.slice(-3), ["openPath", "closeSshTunnels", "quit"]);
-        assert.equal(harness.quitAndInstalls(), 0);
-        assert.equal(harness.installRecords.size, 0);
-        assert.equal(harness.updateRestartMarkers.size, 0);
-      }),
-    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
-  });
+          const installed = yield* updates.install;
+          assert.isTrue(installed.accepted);
+          assert.deepEqual(harness.openedPaths, [destination]);
+          assert.deepEqual(harness.installSteps.slice(-3), ["openPath", "closeSshTunnels", "quit"]);
+          assert.equal(harness.quitAndInstalls(), 0);
+          assert.equal(harness.installRecords.size, 0);
+          assert.equal(harness.updateRestartMarkers.size, 0);
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    },
+  );
 
   it.effect("fails the download when an unsigned Mac's offer has no dmg for its arch", () => {
     const harness = makeHarness({ unsignedMac: true });
