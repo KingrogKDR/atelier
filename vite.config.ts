@@ -12,13 +12,10 @@ const TEST_EXCLUDE = [
   "**/.{idea,git,cache,output,temp}/**",
 ];
 
-// Directories whose tests belong to a package's own test config. desktop also
-// owns the kde-snap-shot tests through its `include`.
+// These directories' tests belong to their package's own config; desktop also owns kde-snap-shot's.
 const TEST_CONFIG_PACKAGES = ["apps/desktop", "apps/server", "apps/web", "packages/client-runtime"];
 
-// `vp test run <file>` from the repo root hands each file to its package's
-// config. Packages that borrow this config (`--config ../../vite.config.ts`) run
-// from their own directory, as CI does, so they keep one plain project.
+// Packages that borrow this config run from their own directory, as CI does, so they keep one plain project.
 const isRepoRootTestRun = process.cwd() === import.meta.dirname;
 
 const RESTRICTED_IMPORT_PATHS = [
@@ -71,7 +68,6 @@ export default defineConfig({
     tasks: {
       ...cachedTestTasks(process.env.T3_CACHED_TESTS),
       // The two knip passes read the same files and write nothing, so they run side by side.
-      // The `knip:check` script runs this task, so `vp run knip:check` and `pnpm run knip:check` both use it.
       "knip:check:all": {
         command: 'node -e ""',
         dependsOn: ["knip:check:files", "knip:check:exports"],
@@ -141,8 +137,7 @@ export default defineConfig({
   staged: {
     // In order, so lint reads the formatted file. CI lint failures cost a full round trip.
     "*": ["vp fmt --no-error-on-unmatched-pattern", "vp lint --no-error-on-unmatched-pattern"],
-    // knip checks the whole repo, so it takes no file list. Any code or manifest change can leave
-    // a file, export, or dependency unused.
+    // knip checks the whole repo, and any code or manifest change can leave something unused.
     "{*.{js,jsx,ts,tsx,mjs,cjs,mts,cts},package.json,knip.jsonc}": () => "vp run knip:check",
   },
   fmt: {
@@ -385,8 +380,7 @@ export default defineConfig({
         rules: { "eslint/no-restricted-imports": ["error", { paths: RESTRICTED_IMPORT_PATHS }] },
       },
       {
-        // The server and every client load a forge's shared definition, so a UI runtime
-        // imported there would break the server; client-only forge code goes in `src/client/`.
+        // The server loads every forge's shared definition, so client-only forge code goes in `src/client/`.
         files: ["packages/source-control-*/src/shared/**"],
         rules: {
           "eslint/no-restricted-imports": [
@@ -525,7 +519,6 @@ export default defineConfig({
         },
       },
       // Registered always so a disable comment for intentional English counts as used.
-      // `vp run i18n:untranslated` counts what it flags.
       {
         files: ["apps/web/src/**", "packages/client-runtime/src/**"],
         excludeFiles: [
@@ -549,9 +542,7 @@ export default defineConfig({
           "react/jsx-no-constructed-context-values": "off",
           "react/memo-dependencies": "error",
           "react/preserve-manual-memoization": "error",
-          // Render-time clock reads use @t3tools/client-runtime/clock or state seeded with the
-          // time; any other read carries a suppression that says why. oxlint also flags time reads
-          // inside event handlers (oxc#27309); those suppressions cite it.
+          // Render-time clock reads go through client-runtime/clock or seeded state; other reads carry a suppression saying why.
           "react/purity": "error",
           "react/refs": "error",
           "react/set-state-in-effect": "error",

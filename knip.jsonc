@@ -37,8 +37,7 @@
         "verify-windows-desktop-artifact.ts",
       ],
       "ignoreDependencies": ["esbuild"],
-      // The `t3` npm package's files: copied into the package, never imported.
-      // knip-schemas.test.ts writes throwaway .knip-test-* projects a concurrent knip run must not report.
+      // The npm launcher is copied into the package, and knip-schemas tests write throwaway .knip-test-* projects.
       "ignore": ["npm-launcher/**", ".knip-test-*/**"],
     },
     "apps/server": {
@@ -58,9 +57,7 @@
       ],
       // The generated operations export every selection's class.
       "ignoreIssues": { "**/*.graphql.ts": ["exports", "types", "namespaceMembers"] },
-      // Keep the transitive Effect runtime pinned for standalone npm installs.
-      // The Vite+ web build prerequisite.
-      // Native and disk-loaded provider packages stay external; the CLI archive and sidecar stage them from here.
+      // Pinned Effect runtime for npm installs, the web build prerequisite, and provider packages staged outside the bundle.
       "ignoreDependencies": [
         "@effect/platform-node-shared",
         "@t3tools/web",

@@ -5,15 +5,12 @@ packages:
   - packages/*
   - scripts
 
-# Successor to onlyBuiltDependencies/ignoredBuiltDependencies (pnpm 11+).
-# true = allowed to run build scripts; false mirrors the pnpm 10 behavior
-# where anything outside onlyBuiltDependencies was silently not built.
+# true lets a dependency run build scripts; false skips them, as pnpm 10 did outside onlyBuiltDependencies.
 allowBuilds:
   browser-tabs-lock: false
   bufferutil: false
   core-js: false
-  # No install script since Electron 44; ensure:electron runs install.js.
-  # Keep the key: pnpm fails installs that still record a removed `true`.
+  # No install script since Electron 44, but pnpm fails installs that still record a removed `true`.
   electron: false
   electron-winstaller: false
   esbuild: true
@@ -63,8 +60,7 @@ catalog:
   vite-plus: 1.8.0
   ws: 8.22.0
   yaml: ^2.9.0
-  # Markdown pipeline: the server counts find matches with the same parser the
-  # web renders with, so both must resolve to one version.
+  # The server counts find matches with the web's Markdown parser, so both resolve to one version.
   mdast-util-directive: 3.1.0
   micromark-extension-directive: 4.0.0
   micromark-util-character: 2.1.1
@@ -79,8 +75,7 @@ catalog:
   unified: 11.0.5
 
 overrides:
-  # Pin every patched package, including transitive dependencies, so lockfile-free
-  # release installs cannot drift past the patch. Update these with patchedDependencies.
+  # Pin every patched package so lockfile-free release installs cannot drift past the patch.
   "@exodus/bytes": 1.15.1
   mdast-util-math: 3.0.0
   micromark-extension-llm-math: 3.1.0
@@ -97,8 +92,7 @@ overrides:
   electron-updater: 6.8.9
   # Keep jsdom's optional peer consistent so Vite+ has one test-runner instance.
   "@exodus/bytes>@noble/hashes": "1.8.0"
-  # The dbus-next patch drops usocket from the package, but pnpm resolves from the
-  # registry manifest, so the edge has to be cut here as well.
+  # pnpm resolves from the registry manifest, so the usocket edge the dbus-next patch drops is cut here too.
   "dbus-next>usocket": "-"
   # The SDK always receives the user's Claude executable, so its bundled binaries are unused.
   "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-darwin-arm64": "-"
@@ -118,28 +112,22 @@ overrides:
   # Resolve below remark-math so Vite, Metro and Node use the same tokenizer.
   "remark-math>micromark-extension-math": npm:micromark-extension-llm-math@3.1.0
   micromark-extension-gfm-table: 2.1.1
-  # Keep one copy of these native-binary packages. lightningcss ships 11 platform binaries per
-  # version, and the workspaces' tailwindcss ^4 ranges drift into two 4.3.x copies of the family.
+  # One copy of these native-binary packages; tailwindcss ^4 ranges otherwise drift into two 4.3.x copies.
   "@tailwindcss/node": "catalog:"
   "@tailwindcss/oxide": "catalog:"
   "@tailwindcss/vite": "catalog:"
   "@types/node": "catalog:"
   effect: "catalog:"
-  # OpenCode 2's protocol and schema packages hard-pin an exact Effect version as a
-  # dependency, and their schemas fail to decode under a second Effect copy.
-  # The `effect` override above already collapses them; these name the edge so it
-  # stays pinned on its own.
+  # OpenCode 2's packages hard-pin Effect and fail to decode under a second copy; name the edge so it stays pinned.
   "@opencode/protocol>effect": "catalog:"
   "@opencode/schema>effect": "catalog:"
   node-abi: 4.33.0
-  # The desktop app installs these without a lockfile when it packages them, so
-  # pin the native passkey code that runs in its main process.
+  # The desktop app installs these without a lockfile when packaging, so pin its native passkey code.
   "electron-webauthn>@electron-webauthn/macos": "catalog:"
   "@electron-webauthn/macos>objc-js": "catalog:"
   lightningcss: "catalog:"
   tailwindcss: "catalog:"
-  # Ranges from @effect/platform-node, jsdom, unifont, Expo and libsql otherwise
-  # settle on two patch releases of each major. Older majors stay as they are.
+  # These ranges otherwise settle on two patch releases of each major.
   "@types/ws@^8": "catalog:"
   "undici@^8": "catalog:"
   "ws@^8": "catalog:"
@@ -148,13 +136,11 @@ overrides:
   yaml: "catalog:"
   # @vercel/routing-utils pins exactly 6.1.0, which has a ReDoS advisory (GHSA-9wv6-86v2-598j).
   "@vercel/routing-utils>path-to-regexp": 6.3.0
-  # zod 3 has a high advisory (GHSA-mrhx-c7xc-m3w5) fixed only in 4.6.6. @vercel/config only
-  # builds a z.object of z.string().regex() and calls parse, which zod 4 keeps unchanged.
+  # zod 3 has a high advisory (GHSA-mrhx-c7xc-m3w5); @vercel/config only uses APIs zod 4 keeps.
   "@vercel/config>zod": 4.6.7
 
 packageExtensions:
-  # Our patch makes @effect/vitest import vite-plus/test. A catalog: spec here
-  # resolves through the vite-plus override above.
+  # Our patch makes @effect/vitest import vite-plus/test, which resolves through the vite-plus override.
   "@effect/vitest@*":
     dependencies:
       vite-plus: "catalog:"
@@ -169,37 +155,29 @@ patchedDependencies:
   mdast-util-to-hast@13.2.1: patches/mdast-util-to-hast@13.2.1.patch
   "@effect/vitest@4.1.5": patches/@effect__vitest@4.1.5.patch
   "@ff-labs/fff-node@0.11.0": patches/@ff-labs__fff-node@0.11.0.patch
-  # Exports the dependency-light subpaths mobile and the web diff parser import, re-measures
-  # editor carets when the code font changes, stops the find bar reclaiming focus from the file,
-  # and keeps drag selections intact across virtualized scroll renders.
+  # Light subpath exports, caret re-measure on font change, find-bar focus and drag selection across virtual scroll.
   "@pierre/diffs@1.7.0-beta.4": patches/@pierre__diffs@1.7.0-beta.4.patch
   dbus-next@0.10.2: patches/dbus-next@0.10.2.patch
   node-pty@1.2.0-beta.15: patches/node-pty@1.2.0-beta.15.patch
   # Observe the owned host exit independently of descendants retaining its stdio.
   "@muse-code/sdk@1.4.6": patches/@muse-code__sdk@1.4.6.patch
   app-builder-lib@26.16.1: patches/app-builder-lib@26.16.1.patch
-  # The spawner takes an injected spawn function (and uses it for taskkill) so Windows launches
-  # can run on worker threads: apps/server/src/process/SpawnWorker.ts.
+  # The spawner takes an injected spawn function so Windows launches can run on worker threads (SpawnWorker.ts).
   "@effect/platform-node-shared@4.1.5": patches/@effect__platform-node-shared@4.1.5.patch
-  # Electron net requests never emit "socket", so upstream's idle timeout never fires and a
-  # stalled update download hangs forever.
+  # Electron net requests never emit "socket", so upstream's idle timeout never fires on a stalled download.
   electron-updater@6.8.9: patches/electron-updater@6.8.9.patch
-  # Local agents expose agent.resume() (the protocol's ResumeAction), report startup progress,
-  # offer background shells to the host, and refresh a cached model list on a miss.
+  # Adds agent.resume(), startup progress, background shells for the host and model-list refresh on a miss.
   "@cursor/sdk@1.5.0": patches/@cursor__sdk@1.5.0.patch
   # The MCP Events extension (SEP-3415) on effect/ai, until Effect ships it.
   effect@4.1.5: patches/effect@4.1.5.patch
   "@generaltranslation/format@0.1.9": patches/@generaltranslation__format@0.1.9.patch
   gt-i18n@1.0.40: patches/gt-i18n@1.0.40.patch
-  # A browser test's first tester socket can close before opening on a busy runner; the
-  # reconnect then opens but the tester keeps waiting on the dead attempt and fails after 60s.
-  # https://github.com/vitest-dev/vitest/issues/10166
+  # A tester waits on a dead first socket after a reconnect: https://github.com/vitest-dev/vitest/issues/10166
   "@vitest/browser@5.1.1": patches/@vitest__browser@5.1.1.patch
   # Hermes cannot parse the computed import for optional external codecs. Built-in ZIP codecs still work.
   "@zip.js/zip.js@2.25.0": patches/@zip.js__zip.js@2.25.0.patch
 
-# Unmet peers fail resolution, so a pin outside a dependency's peer range is
-# caught when the lockfile changes instead of scrolling past as a warning.
+# Unmet peers fail resolution, so an out-of-range pin is caught when the lockfile changes.
 strictPeerDependencies: true
 
 peerDependencyRules:
@@ -209,15 +187,12 @@ peerDependencyRules:
   allowedVersions:
     vite: "*"
 
-# pnpm 12 links agent skills that dependencies ship into .claude/skills once
-# approved. We curate our own skills, so deny these to keep installs quiet.
+# We curate our own skills, so deny the ones dependencies ship.
 permissions:
   "@tanstack/router-plugin":
     skills: false
 
-# @cursor/sdk finds its platform package (sandbox helper, rg, tree-sitter) by
-# walking up from the entry script for node_modules/@cursor/sdk-<platform>-<arch>.
-# pnpm keeps optional deps inside the virtual store, so hoist it to the root.
+# @cursor/sdk finds its platform package by walking up node_modules, so hoist it out of the virtual store.
 publicHoistPattern:
   - "@cursor/sdk-*"
 
