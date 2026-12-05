@@ -343,59 +343,7 @@ const NotarySubmission = Schema.Struct({
   id: Schema.NonEmptyString,
   status: Schema.optional(Schema.String),
 });
-// Final failures from Apple's Notary API. "In Progress" is pending and has no log yet.
-const rejectedNotaryStatuses: ReadonlySet<string> = new Set(["Invalid", "Rejected"]);
 const decodeNotarySubmission = Schema.decodeEffect(Schema.fromJsonString(NotarySubmission));
-
-const resolveNotaryCredentials = Effect.fn("resolveNotaryCredentials")(function* () {
-  const signing = yield* MacSigningConfig;
-  const identity = Option.getOrUndefined(signing.identity)?.trim() || "-";
-  const key = Option.getOrUndefined(signing.appleApiKey);
-  const keyId = Option.getOrUndefined(signing.appleApiKeyId);
-  const issuer = Option.getOrUndefined(signing.appleApiIssuer);
-  const credentials =
-    identity !== "-" && key && keyId && issuer
-      ? Option.some(["--key", key, "--key-id", keyId, "--issuer", issuer])
-      : Option.none<ReadonlyArray<string>>();
-  return { identity, credentials };
-});
-
-const notarytool = Effect.fn("notarytool")(function* (
-  args: ReadonlyArray<string>,
-  credentials: ReadonlyArray<string>,
-) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const child = yield* spawner.spawn(
-    ChildProcess.make("xcrun", ["notarytool", ...args, ...credentials, "--output-format", "json"], {
-      stdout: "pipe",
-      stderr: "inherit",
-    }),
-  );
-  const [stdout, exitCode] = yield* Effect.all(
-    [Stream.mkString(Stream.decodeText(child.stdout)), child.exitCode],
-    { concurrency: "unbounded" },
-  );
-  const submission = yield* decodeNotarySubmission(stdout).pipe(Effect.option);
-  const status = Option.getOrUndefined(submission)?.status;
-  // A finished submission reports its status even when notarytool exits non-zero for it.
-  if (Option.isSome(submission) && status !== undefined && rejectedNotaryStatuses.has(status)) {
-    yield* runCommand(
-      ChildProcess.make("xcrun", ["notarytool", "log", submission.value.id, ...credentials]),
-      "notarytool log",
-    ).pipe(Effect.ignore);
-    return yield* new CliArchiveNotarizationRejectedError({
-      submissionId: submission.value.id,
-      status,
-    });
-  }
-  if (Number(exitCode) !== 0 || Option.isNone(submission)) {
-    return yield* new CliArchiveCommandFailedError({
-      command: `notarytool ${args[0]}`,
-      exitCode: Number(exitCode),
-    });
-  }
-  return submission.value;
-}, Effect.scoped);
 
 // Apple Silicon requires signed binaries; notarization's hardened runtime also requires every native addon signed.
 export const signMacArchiveContents = Effect.fn("signMacArchiveContents")(function* (input: {
@@ -405,7 +353,11 @@ export const signMacArchiveContents = Effect.fn("signMacArchiveContents")(functi
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const { identity, credentials } = yield* resolveNotaryCredentials();
+  const signing = yield* MacSigningConfig;
+  const identity = Option.getOrUndefined(signing.identity)?.trim() || "-";
+  const key = Option.getOrUndefined(signing.appleApiKey);
+  const keyId = Option.getOrUndefined(signing.appleApiKeyId);
+  const issuer = Option.getOrUndefined(signing.appleApiIssuer);
 
   const entitlements = path.join(input.repoRoot, "apps/server/resources/cli-entitlements.plist");
   const libraries = (yield* fs.readDirectory(input.contentDir, { recursive: true }))
@@ -435,7 +387,7 @@ export const signMacArchiveContents = Effect.fn("signMacArchiveContents")(functi
     yield* Effect.log("[cli-archive] Signed ad hoc (no T3CODE_CLI_MAC_SIGN_IDENTITY).");
     return;
   }
-  if (Option.isNone(credentials)) {
+  if (!key || !keyId || !issuer) {
     yield* Effect.logWarning(
       "[cli-archive] Developer ID signed but not notarized (missing APPLE_API_KEY*).",
     );
@@ -447,17 +399,41 @@ export const signMacArchiveContents = Effect.fn("signMacArchiveContents")(functi
     ChildProcess.make("ditto", ["-c", "-k", "--keepParent", input.executablePath, notarizeZip]),
     "ditto (notarization zip)",
   );
-  const submission = yield* notarytool(["submit", notarizeZip, "--wait"], credentials.value).pipe(
-    Effect.ensuring(fs.remove(notarizeZip, { force: true }).pipe(Effect.ignore)),
+  yield* Effect.addFinalizer(() => fs.remove(notarizeZip, { force: true }).pipe(Effect.ignore));
+  const credentials = ["--key", key, "--key-id", keyId, "--issuer", issuer];
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const child = yield* spawner.spawn(
+    ChildProcess.make(
+      "xcrun",
+      ["notarytool", "submit", notarizeZip, "--wait", ...credentials, "--output-format", "json"],
+      { stdout: "pipe", stderr: "inherit" },
+    ),
   );
+  const [stdout, exitCode] = yield* Effect.all(
+    [Stream.mkString(Stream.decodeText(child.stdout)), child.exitCode],
+    { concurrency: "unbounded" },
+  );
+  const submission = Option.getOrUndefined(
+    yield* decodeNotarySubmission(stdout).pipe(Effect.option),
+  );
+  if (submission === undefined) {
+    return yield* new CliArchiveCommandFailedError({
+      command: "notarytool submit",
+      exitCode: Number(exitCode),
+    });
+  }
   if (submission.status !== "Accepted") {
+    yield* runCommand(
+      ChildProcess.make("xcrun", ["notarytool", "log", submission.id, ...credentials]),
+      "notarytool log",
+    ).pipe(Effect.ignore);
     return yield* new CliArchiveNotarizationRejectedError({
       submissionId: submission.id,
       status: submission.status ?? "without a status",
     });
   }
   yield* Effect.log(`[cli-archive] Notarized t3 (${submission.id}).`);
-});
+}, Effect.scoped);
 
 // Node's Windows --build-sea leaves a stale Authenticode offset pointing into rebuilt resources instead of certificates.
 const stripStaleAuthenticodeEntry = Effect.fn("stripStaleAuthenticodeEntry")(function* (
@@ -473,10 +449,19 @@ const stripStaleAuthenticodeEntry = Effect.fn("stripStaleAuthenticodeEntry")(fun
       hint: "Expected a PE executable to strip the stale signature entry from.",
     });
   }
-  const optionalHeader = peOffset + 24;
-  const magic = view.getUint16(optionalHeader, true);
-  // PE data directories start at +112 (PE32+) or +96 (PE32); index 4 holds the certificate offset and size.
-  const securityEntry = optionalHeader + (magic === 0x20b ? 112 : 96) + 4 * 8;
+  const peSignatureAndCoffHeaderSize = 24;
+  const pe32PlusMagic = 0x20b;
+  const pe32PlusDataDirectoriesOffset = 112;
+  const pe32DataDirectoriesOffset = 96;
+  const securityDirectoryIndex = 4;
+  const dataDirectoryEntrySize = 8;
+  const optionalHeader = peOffset + peSignatureAndCoffHeaderSize;
+  const dataDirectories =
+    optionalHeader +
+    (view.getUint16(optionalHeader, true) === pe32PlusMagic
+      ? pe32PlusDataDirectoriesOffset
+      : pe32DataDirectoriesOffset);
+  const securityEntry = dataDirectories + securityDirectoryIndex * dataDirectoryEntrySize;
   const offset = view.getUint32(securityEntry, true);
   const size = view.getUint32(securityEntry + 4, true);
   if (offset === 0 && size === 0) return;

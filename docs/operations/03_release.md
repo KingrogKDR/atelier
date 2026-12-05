@@ -4,12 +4,7 @@ One manual workflow, `.github/workflows/release.yml`, publishes releases to this
 
 ## Cutting a release
 
-Actions → **Release** → **Run workflow**, with a `version` such as `0.1.0`. The workflow:
-
-- builds the Linux AppImage (x64, arm64), macOS dmg and zip (arm64, x64) and Windows nsis installer (x64, arm64);
-- builds a CLI archive for each entry of `CLI_ARCHIVE_PLATFORM_KEYS`;
-- merges the update manifests and writes `SHA256SUMS`;
-- publishes `v<version>` with GitHub-generated release notes.
+Actions → **Release** → **Run workflow**, with a `version` such as `0.1.0`. It builds every desktop and CLI artifact natively and publishes `v<version>` with GitHub-generated notes, which list merged PR titles. The `cli` matrix must match `CLI_ARCHIVE_PLATFORM_KEYS` in `packages/shared/src/cliRelease.ts`.
 
 A version with a hyphen (`0.1.0-rc.1`) publishes as a prerelease. Signing is optional; see [Desktop build and signing](#desktop-build-and-signing).
 
@@ -17,10 +12,6 @@ A version with a hyphen (`0.1.0-rc.1`) publishes as a prerelease. Signing is opt
 
 - **Node pin:** `engines.node` in the root `package.json` must stay exact, because Node SEA builds reject mismatches. There is no macOS x64 CLI archive (SEA is unsupported there); x64 desktop uses Electron.
 - **Smoke fixture:** `scripts/fixtures/desktop-launch` is intentionally an old SQLite snapshot that verifies forward migrations on packaged builds. Never regenerate it on schema changes.
-
-## Update feed
-
-How the desktop app finds releases is being reworked in issue #13; this runbook does not describe it.
 
 ## Windows payload topology and update validation
 
