@@ -11487,6 +11487,7 @@
   "798e0b640c8a677c": "Update {providers, plural, one {{providers} provider} other {{providers} providers}}",
   "66985b1a22e981f8": "Updated {providers, plural, one {{providers} provider} other {{providers} providers}}",
   "d13e6ed5f93fc0a0": "Update {items}",
+  "64bfb5bc2bd9dbf7": "No answer after {minutes} minutes",
   "987fb3befba9a863": "Could not start the update",
   "82583b5a529f0ee4": "{machine}: {failure}",
   "19a7891b5f5274ae": "Not back after {minutes} minutes",

@@ -410,4 +410,34 @@ describe("waitForUpdateRestart", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(restart).toBe(true);
   });
+
+  it("restarts and shows the host as outdated when its retry never settles", async () => {
+    vi.useFakeTimers();
+    using _config = vi
+      .spyOn(serverEnvironment, "configValueAtom")
+      .mockImplementation(() =>
+        Atom.make({ environment: { serverVersion: "9.9.8" } } as unknown as ServerConfig),
+      );
+    setUpdateEverythingRun(() => ({
+      localVersion: "9.9.9",
+      phase: "servers",
+      restartAt: null,
+      machines: [failedHost("ssh-a")],
+    }));
+    let restart: boolean | null = null;
+    void waitForUpdateRestart(5_000).then((decision) => {
+      restart = decision;
+    });
+
+    retryFailedUpdateRunServers(() => new Promise<ServerUpdateOutcome>(() => {}));
+    await vi.advanceTimersByTimeAsync(32 * 60 * 1000 + 5_000);
+
+    let run: UpdateEverythingRun | null = null;
+    setUpdateEverythingRun((current) => {
+      run = current;
+      return null;
+    });
+    expect(restart).toBe(true);
+    expect(run).toMatchObject({ machines: [{ environmentId: "ssh-a", result: "failed" }] });
+  });
 });

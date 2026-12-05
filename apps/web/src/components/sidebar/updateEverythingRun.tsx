@@ -139,7 +139,20 @@ export function retryFailedUpdateRunServers(
         };
   });
   for (const { target, providerFailure } of pending) {
-    const retry = update(target, { quiet: true }).then((outcome) =>
+    let giveUp: ReturnType<typeof setTimeout> | undefined;
+    const unresponsive = new Promise<ServerUpdateOutcome>((resolve) => {
+      giveUp = setTimeout(
+        () =>
+          resolve({
+            status: "failed",
+            message: m(
+              msg("No answer after {minutes} minutes", { minutes: HANDOFF_TIMEOUT_MS / 60_000 }),
+            ),
+          }),
+        HANDOFF_TIMEOUT_MS,
+      );
+    });
+    const retry = Promise.race([update(target, { quiet: true }), unresponsive]).then((outcome) =>
       settleUpdateRunMachine(
         target.environmentId,
         outcome.status === "updated"
@@ -150,7 +163,9 @@ export function retryFailedUpdateRunServers(
         { serverUpdated: outcome.status === "updated" },
       ),
     );
-    const handedOff = waitForServerUpdateHandoff(target.environmentId, retry);
+    const handedOff = waitForServerUpdateHandoff(target.environmentId, retry).finally(() =>
+      clearTimeout(giveUp),
+    );
     retriesInFlight.set(target.environmentId, handedOff);
     void handedOff.then(() => {
       if (retriesInFlight.get(target.environmentId) === handedOff) {
