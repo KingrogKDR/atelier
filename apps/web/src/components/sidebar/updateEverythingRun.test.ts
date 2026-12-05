@@ -232,7 +232,7 @@ describe("retryFailedUpdateRunServers", () => {
     ]);
   });
 
-  it("retries one failed host alone and pauses the restart countdown, leaving the other failed hosts and this app's update as they are", () => {
+  it("retries one failed host alone, leaving the others and this app's update as they are", () => {
     using _config = vi
       .spyOn(serverEnvironment, "configValueAtom")
       .mockImplementation(() =>
@@ -258,7 +258,7 @@ describe("retryFailedUpdateRunServers", () => {
     expect(update.mock.calls.map(([target]) => target.environmentId)).toEqual(["ssh-b"]);
     expect(run).toMatchObject({
       localVersion: "9.9.9",
-      phase: "servers",
+      phase: "countdown",
       machines: [
         { environmentId: "ssh-a", result: "failed", failure: "Connection lost" },
         { environmentId: "ssh-b", result: null, failure: null },
@@ -379,6 +379,32 @@ describe("waitForUpdateRestart", () => {
     expect(restart).toBeNull();
 
     finishRetry({ status: "failed", message: "Connection lost" });
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(restart).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(restart).toBe(true);
+  });
+
+  it("counts down afresh when a retry started during the countdown finishes early", async () => {
+    vi.useFakeTimers();
+    using _config = vi
+      .spyOn(serverEnvironment, "configValueAtom")
+      .mockImplementation(() =>
+        Atom.make({ environment: { serverVersion: "9.9.8" } } as unknown as ServerConfig),
+      );
+    setUpdateEverythingRun(() => ({
+      localVersion: "9.9.9",
+      phase: "servers",
+      restartAt: null,
+      machines: [failedHost("ssh-a")],
+    }));
+    let restart: boolean | null = null;
+    void waitForUpdateRestart(5_000).then((decision) => {
+      restart = decision;
+    });
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    retryFailedUpdateRunServers(async () => ({ status: "failed", message: "Connection lost" }));
     await vi.advanceTimersByTimeAsync(4_999);
     expect(restart).toBeNull();
     await vi.advanceTimersByTimeAsync(1);
