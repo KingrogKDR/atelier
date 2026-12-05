@@ -65,8 +65,8 @@ describe("ThemeImportDialog", () => {
   });
 
   it.each([
-    [1, /^acme · 1 download$/],
-    [475_001, /^acme · 475[kK] downloads$/],
+    [1, "acme · 1 download"],
+    [475_001, "acme · 475k downloads"],
   ])("counts theme downloads (%d)", async (downloadCount, line) => {
     searchOpenVsxThemes.mockReset();
     searchOpenVsxThemes.mockResolvedValue([{ ...extension, downloadCount }]);
@@ -81,7 +81,7 @@ describe("ThemeImportDialog", () => {
 
     await userEvent.fill(page.getByRole("searchbox"), "night");
 
-    await expect.element(page.getByText(line)).toBeVisible();
+    await expect.element(page.getByText(line, { exact: true })).toBeVisible();
   });
 
   it("clears the search on Escape before closing the dialog", async () => {

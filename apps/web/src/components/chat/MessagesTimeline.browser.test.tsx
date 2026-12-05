@@ -1107,10 +1107,7 @@ describe("MessagesTimeline messages", () => {
         });
       }
     } finally {
-      // Clearing features would also drop the suite's no-preference pin and expose the host's setting.
-      await session.send("Emulation.setEmulatedMedia", {
-        features: [{ name: "prefers-reduced-motion", value: "no-preference" }],
-      });
+      await session.send("Emulation.setEmulatedMedia", { features: [] });
     }
   });
 

@@ -4,7 +4,6 @@ import * as Deferred from "effect/Deferred";
 import { DesktopSnapShotId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as Path from "effect/Path";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
@@ -770,6 +769,7 @@ describe("DesktopWindow", () => {
           },
         });
 
+        // A held Cmd+Q quits from the grace timer, so the trailing Q keyUp lands here.
         assert.doesNotThrow(() =>
           beforeInput(
             { preventDefault: () => {} },
@@ -1113,6 +1113,7 @@ describe("DesktopWindow", () => {
           const fiber = yield* creation.pipe(Effect.forkChild({ startImmediately: true }));
           yield* Deferred.await(previewStarted);
           yield* Ref.set(state.quitting, true);
+          // Cover both an already-destroyed window and one shutdown has yet to destroy.
           fake.isDestroyed.mockReturnValue(entry !== "backend ready");
           yield* Deferred.succeed(releasePreview, undefined);
 
@@ -1566,9 +1567,9 @@ describe("DesktopWindow", () => {
           assert.isTrue(webPreferences.contextIsolation);
           assert.equal(
             webPreferences.preload,
-            (yield* Path.Path).join("/repo/apps/desktop/dist-electron", "preview-pick-preload.cjs"),
+            "/repo/apps/desktop/dist-electron/preview-pick-preload.cjs",
           );
-        }).pipe(Effect.provide(Layer.merge(layer, NodeServices.layer)));
+        }).pipe(Effect.provide(layer));
       }),
   );
 

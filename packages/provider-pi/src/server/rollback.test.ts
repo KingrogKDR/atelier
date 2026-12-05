@@ -1,5 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off
-import * as NodePath from "node:path";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -82,10 +80,10 @@ it.effect.each([
       scenario === "a checkpoint recorded before upgrading, followed by a session switch";
     const fs = yield* FileSystem.FileSystem;
     const dir = yield* fs.makeTempDirectoryScoped();
-    const oldFile = NodePath.join(dir, "old.jsonl");
-    const currentFile = NodePath.join(dir, "current.jsonl");
-    const previousForkFile = NodePath.join(dir, "previous-fork.jsonl");
-    const forkedFile = NodePath.join(dir, "forked.jsonl");
+    const oldFile = `${dir}/old.jsonl`;
+    const currentFile = `${dir}/current.jsonl`;
+    const previousForkFile = `${dir}/previous-fork.jsonl`;
+    const forkedFile = `${dir}/forked.jsonl`;
     const oldEntries = [
       entry("u1", null, "user", 10),
       entry("a1", "u1", "assistant", 15),

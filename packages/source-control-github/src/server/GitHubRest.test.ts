@@ -144,11 +144,7 @@ describe("GitHubRest", () => {
         (directory) =>
           Effect.promise(() => NodeFSP.rm(directory, { recursive: true, force: true })),
       );
-      // Node can only listen on a named pipe on Windows, and the agent dials one through the same socketPath option.
-      const socketPath =
-        HostProcess.Platform.defaultValue() === "win32"
-          ? `\\\\.\\pipe\\${NodePath.basename(directory)}-api`
-          : NodePath.join(directory, "api.sock");
+      const socketPath = NodePath.join(directory, "api.sock");
       const requests: Array<{
         method: string | undefined;
         path: string | undefined;
@@ -232,7 +228,13 @@ describe("GitHubRest", () => {
               server.listen(socketPath, resolve);
             }),
         ),
-        () => Effect.promise(() => new Promise<void>((resolve) => server.close(() => resolve()))),
+        () =>
+          Effect.promise(
+            () =>
+              new Promise<void>((resolve, reject) =>
+                server.close((error) => (error ? reject(error) : resolve())),
+              ),
+          ),
       );
       const directRequests: Array<string> = [];
       const fallback = Layer.succeed(
@@ -372,12 +374,7 @@ describe("GitHubRest", () => {
         expect(requests.at(-1)?.body).toContain("query PullRequestByNumber");
         expect(yield* instance.isRepositoryStarred!("github.com", "acme/web")).toBe(true);
         expect(requests.at(-1)?.path).toBe("/user/starred/acme/web");
-        // A named pipe has no file to unlink, so closing the server is what takes it away on Windows.
-        yield* Effect.promise(() =>
-          HostProcess.Platform.defaultValue() === "win32"
-            ? new Promise<void>((resolve) => server.close(() => resolve()))
-            : NodeFSP.unlink(socketPath),
-        );
+        yield* Effect.promise(() => NodeFSP.unlink(socketPath));
         const error = yield* Effect.flip(
           rest.rest({ host: "github.com", operation: "user", path: "user" }),
         );
