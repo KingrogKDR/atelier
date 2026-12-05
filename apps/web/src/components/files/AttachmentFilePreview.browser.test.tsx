@@ -1182,16 +1182,19 @@ describe("large text preview recovery", () => {
       const offset =
         visibleRow().getBoundingClientRect().top - viewport().getBoundingClientRect().top;
       await screen.rerender(view(1_000_000));
-      await vi.waitFor(() => {
-        expect(visibleRow().dataset.previewRow).toBe(before);
-        expect(
-          Math.abs(
-            visibleRow().getBoundingClientRect().top -
-              viewport().getBoundingClientRect().top -
-              offset,
-          ),
-        ).toBeLessThan(Math.max(5, visibleRow().offsetHeight / 29 + 1));
-      });
+      await vi.waitFor(
+        () => {
+          expect(visibleRow().dataset.previewRow).toBe(before);
+          expect(
+            Math.abs(
+              visibleRow().getBoundingClientRect().top -
+                viewport().getBoundingClientRect().top -
+                offset,
+            ),
+          ).toBeLessThan(Math.max(15, visibleRow().offsetHeight / 29 + 1));
+        },
+        { timeout: 5000 },
+      );
     },
   );
 

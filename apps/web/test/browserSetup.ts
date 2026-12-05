@@ -22,5 +22,8 @@ beforeEach(async () => {
   await commands.resetPointer();
 });
 
+// Every file shares one origin, so stores that persist to localStorage would hydrate the previous file's leftovers; the order files run in differs per OS.
+localStorage.clear();
+
 // The app initializes GT at startup; components using its hooks need the same here.
 initializeI18n(() => {});

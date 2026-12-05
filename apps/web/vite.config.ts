@@ -130,7 +130,9 @@ const browserTestProject = {
     browser: {
       enabled: true,
       headless: true,
-      provider: playwright(),
+      provider: playwright({
+        contextOptions: { reducedMotion: "no-preference", forcedColors: "none" },
+      }),
       instances: [{ browser: "chromium" }],
       screenshotFailures: false,
       commands: {
