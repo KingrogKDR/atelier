@@ -103,8 +103,8 @@ export function nothingToMove(
 }
 
 /**
- * Whether this app stays put while connected machines move: its updater is off, as for a .deb
- * install or without a feed. Off only because a policy rules out its nightly channel, it moves.
+ * Whether this app stays put while connected machines move: its updater is off, as for a
+ * non-AppImage Linux install or without a feed. Off only because a policy rules out its nightly channel, it moves.
  */
 export function localUpdaterStaysPut(
   state: Pick<DesktopUpdateState, "enabled" | "channelBlockedByPolicy"> | null | undefined,

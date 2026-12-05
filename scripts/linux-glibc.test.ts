@@ -5,7 +5,6 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
-import afterPack from "./linux-after-pack.ts";
 import { parseGlibcNeeds, scanGlibcNeeds } from "./linux-glibc.ts";
 
 it.each([
@@ -117,15 +116,8 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("packaged ELF s
         await NodeFSP.writeFile(NodePath.join(root, "outside"), elfFixture(machine, "2.99"));
         await NodeFSP.symlink("../outside", NodePath.join(app, "symlink"));
         expect(await scanGlibcNeeds(app)).toEqual({ minimum: "2.34", elfCount: 2 });
-        const deb = { name: "deb", options: { depends: ["libnss3"] } };
-        for (let arch = 0; arch < 2; arch++) {
-          await afterPack({ appOutDir: app, electronPlatformName: "linux", targets: [deb] });
-        }
-        expect(deb.options.depends).toEqual(["libnss3", "libc6 (>= 2.34)"]);
         await NodeFSP.writeFile(NodePath.join(native, "helper"), elfFixture(machine, "2.40"));
-        await expect(
-          afterPack({ appOutDir: app, electronPlatformName: "linux", targets: [deb] }),
-        ).rejects.toThrow(/helper.*GLIBC_2\.40.*2\.39/s);
+        await expect(scanGlibcNeeds(app)).rejects.toThrow(/helper.*GLIBC_2\.40.*2\.39/s);
         await NodeFSP.writeFile(NodePath.join(native, "helper"), Buffer.from("\x7fELFbroken"));
         await expect(scanGlibcNeeds(app)).rejects.toThrow(/helper/);
       } finally {
