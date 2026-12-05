@@ -28,8 +28,6 @@ jobs:
     name: Test (${{ inputs.package || 'all non-server' }})
     runs-on: windows-2025
     timeout-minutes: 45
-    # Report-only until #28 makes the suite pass on Windows.
-    continue-on-error: true
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -64,6 +62,17 @@ jobs:
       - name: Ensure Electron runtime is installed
         if: inputs.package == '' || inputs.package == 'apps/desktop'
         run: vp run --filter "@t3tools/desktop" ensure:electron
+
+      - name: Cache Playwright browser
+        if: inputs.package == '' || inputs.package == 'apps/web'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~\AppData\Local\ms-playwright
+          key: windows-tests-playwright-v1-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Playwright browser
+        if: inputs.package == '' || inputs.package == 'apps/web'
+        run: node apps/web/node_modules/playwright/cli.js install --only-shell chromium
 
       # `vp run ... test -- <files>` does not forward positional args to vitest.
       - name: Test
