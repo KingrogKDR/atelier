@@ -28,7 +28,7 @@ describe("isEntrypoint", () => {
   });
 
   it.skipIf(!symlinksSupported)(
-    "matches through a symlinked entrypoint, as npm and npx install it",
+    "matches through a symlinked entrypoint, as a launcher link points at it",
     () => {
       const dir = makeTempDir();
       const real = NodePath.join(dir, "bin.mjs");

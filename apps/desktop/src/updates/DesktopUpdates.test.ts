@@ -50,12 +50,11 @@ const releaseFeed = (...versions: ReadonlyArray<string>) =>
     `<feed xmlns="http://www.w3.org/2005/Atom">${versions
       .map(
         (version) =>
-          `<entry><link rel="alternate" type="text/html" href="https://github.com/pingdotgg/t3code/releases/tag/v${version}"/><title>${releaseTitle(version)}</title><content type="html">&lt;ul&gt;&lt;li&gt;${version} change&lt;/li&gt;&lt;/ul&gt;</content></entry>`,
+          `<entry><link rel="alternate" type="text/html" href="https://github.com/KingrogKDR/atelier/releases/tag/v${version}"/><title>${releaseTitle(version)}</title><content type="html">&lt;ul&gt;&lt;li&gt;${version} change&lt;/li&gt;&lt;/ul&gt;</content></entry>`,
       )
       .join("")}</feed>`,
   );
 
-/** The update info electron-updater's GitHub provider reports when /releases/latest names `version`. */
 const stableUpdateInfo = (
   feed: ReleaseFeed,
   version: string,
@@ -1204,8 +1203,7 @@ describe("DesktopUpdates", () => {
 
         assert.equal((yield* updates.getState).channel, "latest");
         assert.deepEqual(harness.checkAllowedDowngrade, [false]);
-        // Semver ranks Stable 1.2.4 above this Nightly, but a Nightly built before the release's
-        // version bump can hold migrations 1.2.4 lacks. Crossing needs a guarded switch.
+        // Semver ranks Stable 1.2.4 above this Nightly, but it can hold migrations 1.2.4 lacks; crossing needs a guarded switch.
         harness.emit("update-available", { version: "1.2.4" });
         yield* flushCallbacks;
         assert.isNull((yield* updates.getState).availableVersion);

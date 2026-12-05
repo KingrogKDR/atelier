@@ -377,7 +377,7 @@ const trackLabel = (channel: DesktopUpdateChannel) =>
 
 // Clients localize `trackMismatch`; this English text serves older renderers and remote reports.
 const trackMismatchMessage = (build: DesktopUpdateChannel, saved: DesktopUpdateChannel) =>
-  `This ${trackLabel(build)} build can't update from the ${trackLabel(saved)} track on its own. Switch the update track back to ${trackLabel(build)}, or use Review beside Update track to retry the switch to ${trackLabel(saved)}.`;
+  `This ${trackLabel(build)} build can't update from the ${trackLabel(saved)} track on its own. Install the latest ${trackLabel(saved)} build from the releases page.`;
 
 function isArm64HostRunningIntelBuild(runtimeInfo: DesktopRuntimeInfo): boolean {
   return runtimeInfo.hostArch === "arm64" && runtimeInfo.appArch === "x64";
@@ -408,9 +408,7 @@ export const make = Effect.gen(function* () {
   const lastLoggedDownloadMilestoneRef = yield* Ref.make(-1);
   const notAppliedVersionRef = yield* Ref.make(Option.none<string>());
   const downloadedFileRef = yield* Ref.make(Option.none<string>());
-  // The release a track switch's database check cleared. A build crosses to another track only
-  // through such a switch, and never below that release: version order alone cannot tell whether
-  // a Stable knows a Nightly's migrations.
+  // A build crosses tracks only via a switch's cleared release, never below it: version order cannot tell whether Stable knows a Nightly's migrations.
   const releaseFloorRef = yield* Ref.make(Option.none<string>());
   const offerable = (version: string, state: DesktopUpdateState) =>
     Ref.get(releaseFloorRef).pipe(
@@ -487,8 +485,7 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  // Without nightly, an install on that channel stays put until its user picks stable: moving it
-  // silently would be a downgrade nobody asked for, and checking nightly would break the policy.
+  // Without nightly, an install on that channel stays put until its user picks stable; moving it would be an unasked downgrade.
   const channelBlockedReason = (channel: DesktopUpdateChannel): Option.Option<string> =>
     channel === "nightly" && !policy.allowNightly
       ? Option.some(
@@ -496,8 +493,7 @@ export const make = Effect.gen(function* () {
         )
       : Option.none();
 
-  // Without a release floor, a build on another track than its saved one never offers anything.
-  // A track the policy blocks is never named as the one to switch to.
+  // Without a release floor, a build on another track than its saved one offers nothing; a policy-blocked track is never the switch target.
   const noOfferState = (state: DesktopUpdateState, checkedAt: string) =>
     Effect.map(Ref.get(releaseFloorRef), (floor) => {
       const buildChannel = desktopUpdateChannelOf(environment.appVersion);
@@ -566,8 +562,7 @@ export const make = Effect.gen(function* () {
     const allowsPrerelease = channel === "nightly";
     yield* electronUpdater.setChannel(channel);
     yield* electronUpdater.setAllowPrerelease(allowsPrerelease);
-    // An older build can lack migrations this one ran. Only a guarded track switch's own check
-    // may offer one.
+    // An older build can lack migrations this one ran; only a guarded track switch's check may offer one.
     yield* electronUpdater.setAllowDowngrade(false);
     yield* electronUpdater.setFullChangelog(allowsPrerelease);
     yield* logUpdaterInfo("using update channel", {
@@ -1309,8 +1304,7 @@ export const make = Effect.gen(function* () {
     ),
     configure: Effect.gen(function* () {
       const context = yield* Effect.context<never>();
-      // Runs synchronously up to the first await, so a check's outcome is applied before the
-      // check's promise resolves and wakes the actions waiting on it.
+      // Synchronous up to the first await, so a check's outcome is applied before its promise wakes waiting actions.
       const runEffect = (effect: Effect.Effect<void>) => {
         void Effect.runPromiseWith(context)(effect);
       };
@@ -1426,8 +1420,7 @@ export const make = Effect.gen(function* () {
         );
         const state = yield* Ref.get(updateStateRef);
         const retained = state.downloadedVersion ?? state.availableVersion;
-        // A build from another track re-checks, so retrying a track switch finds an older release.
-        // So does a retained offer below the new floor, which must not install.
+        // A build from another track, or a retained offer below the new floor, must re-check so a switch finds the older release.
         if (
           nextChannel === state.channel &&
           nextChannel === desktopUpdateChannelOf(environment.appVersion) &&

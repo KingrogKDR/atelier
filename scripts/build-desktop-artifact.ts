@@ -17,6 +17,7 @@ import {
 
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { RELEASE_REPOSITORY } from "@t3tools/shared/cliRelease";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import rootPackageJson from "../package.json" with { type: "json" };
 import desktopPackageJson from "../apps/desktop/package.json" with { type: "json" };
@@ -571,7 +572,7 @@ const desktopBuildInputArtifactNames = {
   "bundled-server-client": "bundled server client",
 } satisfies Record<DesktopBuildInputArtifact, string>;
 
-/** Effect is always inlined; absence signals externalized dependencies beyond the sidecar runtime closure. */
+// Effect is always inlined; absence signals externalized dependencies beyond the sidecar runtime closure.
 const BUNDLE_SELF_CONTAINED_SENTINEL = "effect";
 
 const BUNDLE_SELF_CHECK_TIMEOUT = Duration.seconds(120);
@@ -1045,7 +1046,6 @@ export function resolveWindowsServerAsarIgnoreGlobs(arch: typeof BuildArch.Type)
   ];
 }
 
-// x64 also ships the Cursor SDK's platform package, 26 files over arm64's 78.
 export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 120;
 export const WINDOWS_SERVER_RESOURCE_SOURCE_DIR = "apps/desktop/prod-resources/windows-server";
 export const WINDOWS_SERVER_EXTRA_RESOURCES = [
@@ -1235,7 +1235,7 @@ function escapeXml(value: string): string {
     .replaceAll("'", "&apos;");
 }
 
-/** macOS refuses restricted entitlements absent from the provisioning profile. */
+// macOS refuses restricted entitlements absent from the provisioning profile.
 export interface MacWebAuthnEntitlements {
   readonly touchIdKeychainAccessGroup: string | undefined;
   readonly browserPasskeys: boolean;
@@ -1374,7 +1374,7 @@ export function resolveMergedStageDependencies(input: {
   };
 }
 
-/** Cursor's helper lookup falls through the archive to this real resources tree. */
+// Cursor's helper lookup falls through the archive to this real resources tree.
 export const stageCursorSdkPlatformPackages = Effect.fn("stageCursorSdkPlatformPackages")(
   function* (nodeModulesDir: string, destination: string) {
     const fs = yield* FileSystem.FileSystem;
@@ -1422,7 +1422,7 @@ export function resolveKeyringNativeArtifacts(
   }));
 }
 
-/** electron-builder omits pnpm-nested platform packages; stage keyring's binary beside its loader, which checks there first. */
+// electron-builder omits pnpm-nested platform packages; stage keyring's binary beside its loader, which checks there first.
 const stageKeyringNativeBinaries = Effect.fn("stageKeyringNativeBinaries")(function* (
   stageAppDir: string,
   platform: typeof BuildPlatform.Type,
@@ -1935,7 +1935,7 @@ function trimTrailingSeparators(value: string): string {
   return value.slice(0, end);
 }
 
-/** Stop UNC ancestor walks at the share; a bare server is not a directory root. */
+// Stop UNC ancestor walks at the share; a bare server is not a directory root.
 function uncShareRootLength(value: string): number {
   const isUnc = value.startsWith("\\\\") || value.startsWith("//");
   if (!isUnc) return 0;
@@ -2587,32 +2587,6 @@ export function resolveDesktopRuntimeDependencies(
   );
 }
 
-export const resolveGitHubPublishConfig = Effect.fn("resolveGitHubPublishConfig")(function* (
-  updateChannel: "latest" | "nightly",
-) {
-  const env = yield* Config.all({
-    updateRepository: Config.String("T3CODE_DESKTOP_UPDATE_REPOSITORY").pipe(Config.option),
-    githubRepository: Config.String("GITHUB_REPOSITORY").pipe(Config.option),
-  });
-  const rawRepo = (
-    Option.getOrUndefined(env.updateRepository)?.trim() ||
-    Option.getOrUndefined(env.githubRepository)?.trim() ||
-    ""
-  ).trim();
-  if (!rawRepo) return undefined;
-
-  const [owner, repo, ...rest] = rawRepo.split("/");
-  if (!owner || !repo || rest.length > 0) return undefined;
-
-  return {
-    provider: "github",
-    owner,
-    repo,
-    releaseType: updateChannel === "nightly" ? "prerelease" : "release",
-    ...(updateChannel === "nightly" ? { channel: "nightly" as const } : {}),
-  };
-});
-
 export function resolveDesktopUpdateChannel(version: string): "latest" | "nightly" {
   return /-nightly\.\d{8}\.\d+$/.test(version) ? "nightly" : "latest";
 }
@@ -2715,21 +2689,21 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     ],
   };
   const updateChannel = resolveDesktopUpdateChannel(version);
+  const [releaseOwner, releaseRepo] = RELEASE_REPOSITORY.split("/");
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
-  buildConfig.publish = null;
-  if (!isDesktopPreviewVersion(version)) {
-    const publishConfig = yield* resolveGitHubPublishConfig(updateChannel);
-    if (publishConfig) {
-      buildConfig.publish = [publishConfig];
-    } else if (mockUpdates) {
-      buildConfig.publish = [
-        {
-          provider: "generic",
-          url: resolveMockUpdateServerUrl(mockUpdateServerPort),
-        },
+  buildConfig.publish = isDesktopPreviewVersion(version)
+    ? null
+    : [
+        mockUpdates
+          ? { provider: "generic", url: resolveMockUpdateServerUrl(mockUpdateServerPort) }
+          : {
+              provider: "github",
+              owner: releaseOwner,
+              repo: releaseRepo,
+              releaseType: updateChannel === "nightly" ? "prerelease" : "release",
+              ...(updateChannel === "nightly" ? { channel: "nightly" as const } : {}),
+            },
       ];
-    }
-  }
 
   if (platform === "mac") {
     const path = yield* Path.Path;

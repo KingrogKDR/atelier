@@ -68,7 +68,6 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.projectsMutate]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverProbe]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetConfig]: AuthOrchestrationReadScope,
-  [WS_METHODS.serverGetNpmRelease]: AuthOrchestrationReadScope,
   [WS_METHODS.serverRefreshProviders]: AuthOrchestrationReadScope,
   [WS_METHODS.serverUpdateProvider]: AuthProvidersManageScope,
   [WS_METHODS.providerAuthStart]: AuthProvidersManageScope,
@@ -285,10 +284,7 @@ const decodeProjectMutation = Schema.decodeUnknownSync(ProjectMutation);
 const decodeAssetCreateUrlInput = Schema.decodeUnknownSync(AssetCreateUrlInput);
 const decodeSecretRequestAnswer = Schema.decodeUnknownSync(SecretRequestAnswerInput);
 
-/**
- * A queued edit that omits `attachments` keeps the queued ones, which a payload cannot show;
- * ThreadMessageIntake.dispatchCommand decides that case.
- */
+/** An omitted `attachments` keeps the queued ones; ThreadMessageIntake.dispatchCommand decides that case. */
 const sendsProviderSignOutPrompt = (method: string, payload: unknown): boolean => {
   if (method === ORCHESTRATION_V2_WS_METHODS.launchThread) {
     const message = (payload as OrchestrationV2ThreadLaunchInput).initialMessage;
@@ -339,8 +335,7 @@ const requiredScopesForRpcCall = (
   ) {
     return [AuthSettingsWriteScope, AuthProvidersManageScope];
   }
-  // A reference answer has the server read a secret the caller names, as a saved reference does.
-  // Typed values can use any field names, so the answer's type decides, not its shape.
+  // The answer's type decides, not its shape: typed values can use any field names, and a reference answer has the server read a secret the caller names.
   if (
     method === WS_METHODS.secretsAnswerRequest &&
     decodeSecretRequestAnswer(payload).answer.type === "reference"
@@ -365,7 +360,6 @@ export const layer = (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
     return effect;
   });
 
-/** Retrying can install or restart tools even though ordinary listing is readable. */
 export const requiredScopeForDeviceList = (input: DeviceListInput): AuthEnvironmentScope =>
   input.retryHostId || input.updateTool
     ? AuthOrchestrationOperateScope

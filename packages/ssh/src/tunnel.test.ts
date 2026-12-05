@@ -101,10 +101,7 @@ function commandArgs(command: ChildProcess.Command): ReadonlyArray<string> {
 
 const ARCHIVE = { archiveVersion: "1.2.3-preview.20260911.4" } as const;
 
-// Emulates `t3 serve`: it takes the home owner lock at startup, then binds
-// once a second server has tried the same home (or after 2s), so a concurrent
-// launch always sees the home still unclaimed. Like the real server, it
-// publishes server-runtime.json after it starts answering HTTP, if at all.
+// Emulates `t3 serve`: it takes the home owner lock at startup, then binds once a second server has tried the same home (or after 2s), so a concurrent launch always sees the home still unclaimed.
 const fakeT3Serve = (publishDelayMs: number | null) => `const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
@@ -137,14 +134,10 @@ const serve = (tries) => {
 serve(40);
 `;
 
-// The launch's POSIX bootstrap without the account login shell around it, so the
-// test machine's login profile cannot move HOME.
+// The launch's POSIX bootstrap without the account login shell around it, so the test machine's login profile cannot move HOME.
 const launchStateKey = (command: ChildProcess.Command) =>
   /exec sh -s -- ([^"]+)"/u.exec(commandArgs(command).join(" "))?.[1];
 
-// Runs the remote half of an SSH launch as a local shell
-// whose HOME is the given directory. Every launch after the first starts once
-// a server is running (or after 10s), which lines up the race deterministically.
 const localRemoteShellLayer = (home: string) =>
   Layer.effect(
     ChildProcessSpawner.ChildProcessSpawner,
@@ -234,8 +227,7 @@ describe("ssh tunnel scripts", () => {
       yield* fs.makeDirectory(stateDir, { recursive: true });
       yield* fs.makeDirectory(bin);
       yield* fs.writeFileString(NodePath.join(stateDir, "server.log"), "EARLIER_LAUNCH\n");
-      // The new server exits without output. Readiness then fails after a process from the
-      // earlier launch writes through the log descriptor it still holds (fd 3).
+      // The new server exits without output. Readiness then fails after a process from the earlier launch writes through the log descriptor it still holds (fd 3).
       yield* fs.writeFileString(
         NodePath.join(bin, "node"),
         '#!/bin/sh\n[ "$1" = - ] || exit 0\ncat >/dev/null\ncase "$2" in\n  */port) echo 37731 ;;\n  37731) { printf "EARLIER_PROCESS\\n" >&3; } 2>/dev/null; exit 1 ;;\n  *) exit 1 ;;\nesac\n',
@@ -338,7 +330,7 @@ describe("ssh tunnel scripts", () => {
           assert.include(result.stderr, "download attempt");
           // A bare curl error does not tell the user that t3 itself could not be downloaded.
           assert.include(result.stderr, ARCHIVE.archiveVersion);
-          assert.include(result.stderr, "https://github.com/pingdotgg/t3code/releases/download");
+          assert.include(result.stderr, "https://github.com/KingrogKDR/atelier/releases/download");
         } else {
           assert.notInclude(result.stderr, "download attempt");
           assert.include(result.stderr, "has no t3 release archive.");
@@ -525,8 +517,7 @@ describe("ssh tunnel scripts", () => {
         const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ssh-login-" });
         const startupFile = `${directory}/bash-env`;
         const bash = `${directory}/bash`;
-        // System profiles can reset HOME. Suppress profile reads while BASH_ENV
-        // checks that the launcher still requests Bash login mode.
+        // System profiles can reset HOME. Suppress profile reads while BASH_ENV checks that the launcher still requests Bash login mode.
         yield* fs.writeFileString(bash, '#!/bin/sh\nexec /bin/bash --noprofile "$@"\n');
         yield* fs.chmod(bash, 0o755);
         yield* fs.writeFileString(
@@ -1362,9 +1353,7 @@ child.on("exit", (code) => process.exit(code ?? 1));`,
   );
 });
 
-// On Linux kill -0 accepts a thread ID and kill <tid> signals its whole process,
-// but ps lists only thread-group leaders. After a reboot the managed pid file can
-// name a thread or a whole process that is not our server.
+// On Linux kill -0 accepts a thread ID and kill <tid> signals its whole process, but ps lists only thread-group leaders.
 describe.runIf(HostProcess.Platform.defaultValue() === "linux")("stale managed pid file", () => {
   const FAKE_SERVER = `const fs = require("node:fs");
 const http = require("node:http");
@@ -1411,8 +1400,7 @@ server.listen(Number(flag("--port") ?? 0), "127.0.0.1", () => {
       const fakeServer = `${root}/fake-t3.cjs`;
       yield* fs.makeDirectory(home, { recursive: true });
       yield* fs.writeFileString(fakeServer, FAKE_SERVER);
-      // Runs the remote command locally under the temp HOME. setsid keeps a launched server alive
-      // when the command's process group goes away, as sshd would.
+      // Runs the remote command locally under the temp HOME. setsid keeps a launched server alive when the command's process group goes away, as sshd would.
       const sshAsLocalShell = ChildProcessSpawner.make((command) => {
         if (command._tag !== "StandardCommand" || command.command !== "ssh") {
           return realSpawner.spawn(command);
@@ -1482,8 +1470,7 @@ server.listen(Number(flag("--port") ?? 0), "127.0.0.1", () => {
       assert.deepEqual(yield* launch, first);
       assert.equal(yield* readPid, firstPid);
 
-      // Reboot: our server is gone and its recorded PID now names something that
-      // answers on the recorded port.
+      // Reboot: our server is gone and its recorded PID now names something that answers on the recorded port.
       process.kill(firstPid, "SIGKILL");
       yield* fs.remove(`${home}/.t3/userdata/server-runtime.json`);
       yield* fs.writeFileString(`${stateDir}/pid`, `${staleId}\n`);
@@ -1692,14 +1679,9 @@ server.listen(Number(flag("--port") ?? 0), "127.0.0.1", () => {
   );
 });
 
-// On macOS, Node can bind 127.0.0.1:<port> while another process (such as the
-// desktop app with network access on) listens on *:<port>. Linux refuses that
-// bind unless both sockets set SO_REUSEPORT, so on Linux the preload adds it to
-// the picker's probe and the holder sets it too.
+// On macOS, Node can bind 127.0.0.1:<port> while another process (such as the desktop app with network access on) listens on *:<port>.
 
-// Reuse decisions live in generated shell, so drive the real launch script in
-// a temporary HOME. Each archive version gets a pre-installed fake runtime
-// whose server writes the default runtime file the way `t3 serve` does.
+// Reuse decisions live in generated shell, so drive the real launch script in a temporary HOME.
 describe("archive launch script", () => {
   const windowsHost = HostProcess.Platform.defaultValue() === "win32";
   const FAKE_T3 = `const fs = require("node:fs");
@@ -1806,9 +1788,7 @@ const canBind = (port) =>
       return { stdout, stderr, exitCode };
     });
 
-  // Installs a fake runtime per version so the runner never downloads. The
-  // seeded remembered port keeps the test off the default 3773, which a live
-  // T3 on this machine may own.
+  // Installs a fake runtime per version so the runner never downloads.
   const prepareLaunch = (versions: ReadonlyArray<string>) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

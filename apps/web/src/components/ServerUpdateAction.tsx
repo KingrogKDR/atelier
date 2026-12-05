@@ -58,7 +58,6 @@ export function serverUpdateStageLabel(
   return resolve(UPDATE_STAGE_LABELS[stage]);
 }
 
-/** Why the environment's policy refuses server updates, read outside render. */
 function readUpdatesDenial(environmentId: EnvironmentId): string | undefined {
   return managedUpdatesDenial(
     appAtomRegistry.get(environmentPresentations.serverConfigsAtom).get(environmentId)
@@ -87,7 +86,7 @@ function refusedCrossing(
 function CrossTrackNote() {
   return (
     <span className="text-muted-foreground text-xs">
-      <T>Switch tracks in About → Update track</T>
+      <T>Run t3 update on that machine to switch tracks</T>
     </span>
   );
 }
@@ -103,11 +102,8 @@ export interface ServerUpdateTarget {
   readonly installation?: ServerInstallation | undefined;
   readonly desktopAppUpdate?: boolean;
   readonly targetVersion: string;
-  /** Set only by a track switch; the host's desktop app moves to this track. */
   readonly channel?: DesktopUpdateChannel;
-  /** A track switch's checked release migration; the host re-checks its own database. */
   readonly targetDatabaseMigration?: number;
-  /** The host already runs its track's newest build and only saves the track. */
   readonly trackOnly?: boolean;
 }
 
@@ -120,7 +116,6 @@ export type ServerUpdateOutcome =
   | { readonly status: "updated" | "skipped" }
   | { readonly status: "failed"; readonly message: string };
 
-/** Toasts its success or failure unless `quiet`; never rejects. */
 export function useServerUpdate() {
   const updateServer = useAtomCommand(serverEnvironment.updateServer, { reportFailure: false });
   return async (
@@ -304,33 +299,23 @@ export function ServerUpdateAction({
   const canUpdate = useAtomValue(sessionStateAtom, canUpdateServer);
   const updatesDenial = managedUpdatesDenial(useManagedPolicy(environmentId), messages);
   const update = useServerUpdate();
-  const updatesInstall =
-    installation?.kind === "npm-global" || installation?.kind === "t3-launcher";
   const { copyToClipboard } = useCopyToClipboard<{ command: string }>({
-    target: updatesInstall
-      ? {
-          target: "update command",
-          unavailableMessage: msg("Clipboard API is unavailable while copying update command."),
-          failureMessage: msg("Failed to copy update command to the clipboard."),
-        }
-      : {
-          target: "relaunch command",
-          unavailableMessage: msg("Clipboard API is unavailable while copying relaunch command."),
-          failureMessage: msg("Failed to copy relaunch command to the clipboard."),
-        },
+    target: {
+      target: "update command",
+      unavailableMessage: msg("Clipboard API is unavailable while copying update command."),
+      failureMessage: msg("Failed to copy update command to the clipboard."),
+    },
     onCopy: ({ command }) => {
       toastManager.add({
         type: "success",
-        title: updatesInstall ? gt("Update command copied") : gt("Relaunch command copied"),
-        description: updatesInstall
-          ? gt("Run `{command}` on {serverLabel}, then restart t3 with your usual options.", {
-              command,
-              serverLabel,
-            })
-          : gt(
-              "Stop t3 on {serverLabel}, then relaunch with `{command}` using the same subcommand and options. This does not update an installed t3 command.",
-              { command, serverLabel },
-            ),
+        title: gt("Update command copied"),
+        description: gt(
+          "Run `{command}` on {serverLabel}, then restart t3 with your usual options.",
+          {
+            command,
+            serverLabel,
+          },
+        ),
       });
     },
     onError: (error) => {
@@ -396,13 +381,21 @@ export function ServerUpdateAction({
     return <CrossTrackNote />;
   }
 
+  if (selfUpdate === null && installation === undefined) {
+    return (
+      <span className="text-muted-foreground text-xs">
+        <T>Run `t3 update` on that machine to update this server.</T>
+      </span>
+    );
+  }
+
   const manualCommand =
-    selfUpdate === null ? manualServerUpdateCommand(targetVersion, installation) : null;
+    selfUpdate === null && installation !== undefined
+      ? manualServerUpdateCommand(targetVersion, installation)
+      : null;
   const actionLabel =
     manualCommand !== null
-      ? updatesInstall
-        ? gt("Copy update command")
-        : gt("Copy relaunch command")
+      ? gt("Copy update command")
       : (label ?? gt("Update", { $context: "verb, updates the server" }));
   const onClick =
     manualCommand !== null

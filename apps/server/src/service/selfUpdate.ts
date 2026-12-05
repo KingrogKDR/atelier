@@ -70,11 +70,6 @@ export class ServerSelfUpdate extends Context.Service<
   }
 >()("t3/service/selfUpdate/ServerSelfUpdate") {}
 
-/**
- * A server starting from the runtime its launcher settled on means runtimes left by earlier
- * updates can go. The boot service says so through its IPC context. The SSH launcher and the
- * install script's `t3` start this home's pinned runtime directly, without one.
- */
 export const pruneRuntimesOnStart = Effect.fn("service.server_self_update.prune_on_start")(
   function* (input: { readonly baseDir: string; readonly managed: boolean }) {
     const fs = yield* FileSystem.FileSystem;
@@ -113,20 +108,17 @@ export const pruneRuntimesOnStart = Effect.fn("service.server_self_update.prune_
   },
 );
 
-/** The client checks this when planning; the host checks again because its database may have
- * moved on since (another client updated it). Stable and Nightly each build their own commits,
- * so crossing tracks needs the target release to know every migration this database holds. */
+// The host rechecks because its database may have moved on; crossing tracks needs the target to know every migration.
 export function trackSwitchBlockReason(input: {
   readonly serverVersion: string;
   readonly targetVersion: string;
   readonly targetDatabaseMigration: number | undefined;
-  /** Read only for a crossing; undefined when the database cannot be read. */
   readonly databaseMigration: () => number | undefined;
 }): string | null {
   if (!crossesReleaseTrack(input.serverVersion, input.targetVersion)) return null;
   const databaseMigration = input.databaseMigration();
   if (input.targetDatabaseMigration === undefined || databaseMigration === undefined) {
-    return `Cannot confirm this database works with t3@${input.targetVersion}. Switch tracks from Settings → About → Update track, which checks it first.`;
+    return `Cannot confirm this database works with t3@${input.targetVersion}. Run t3 update on that host to switch tracks.`;
   }
   return input.targetDatabaseMigration < databaseMigration
     ? `This database has changes t3@${input.targetVersion} does not support yet; it stays on this release.`
@@ -272,8 +264,7 @@ export const make = Effect.fn("service.server_self_update.make")(function* () {
               error,
             ),
           ),
-          // The launcher stops this server next; one from before its serving lock holds nothing
-          // until the new server starts, so this marker is what an SSH launch waits on.
+          // One from before its serving lock holds nothing until the new server starts, so an SSH launch waits on this marker.
           Effect.tap(() =>
             DesktopUpdateMarker.publish(
               path.join(serverConfig.baseDir, "runtime", DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE),

@@ -1,15 +1,8 @@
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-
-import { compareSemverVersions } from "./semver.ts";
-
-const CLI_RELEASE_REPOSITORY = "pingdotgg/t3code";
+export const RELEASE_REPOSITORY = "KingrogKDR/atelier";
 export const CLI_RELEASE_CHECKSUMS_FILE = "SHA256SUMS";
 export const CLI_RELEASE_BASE_URL_ENV = "T3CODE_RELEASE_BASE_URL";
 
-// Keep archive keys aligned with the Linux matrix, Windows ARM64 build, and cli_archive rows in release.yml,
-// and with the SSH runner's host check in packages/ssh/src/tunnel.ts.
-// Node single-executables do not support darwin-x64 and segfault at startup.
+// Keep archive keys aligned with the Linux matrix, Windows ARM64 build, and cli_archive rows in release.yml, and with the SSH runner's host check in packages/ssh/src/tunnel.ts.
 const CLI_ARCHIVE_PLATFORM_KEYS = [
   "darwin-arm64",
   "linux-arm64",
@@ -27,7 +20,7 @@ export function cliArchivePlatformKey(
   return CLI_ARCHIVE_PLATFORM_KEYS.find((candidate) => candidate === key);
 }
 
-/** Use System32 bsdtar on Windows; Git-for-Windows GNU tar cannot open zip archives. */
+// Use System32 bsdtar on Windows; Git-for-Windows GNU tar cannot open zip archives.
 export function cliArchiveTarCommand(
   platform: NodeJS.Platform,
   env: Readonly<Record<string, string | undefined>>,
@@ -41,7 +34,7 @@ export function cliArchiveFileName(version: string, platformKey: CliArchivePlatf
   return `t3-${version}-${platformKey}.${platformKey.startsWith("win32") ? "zip" : "tar.gz"}`;
 }
 
-const CLI_RELEASE_DEFAULT_BASE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases/download`;
+const CLI_RELEASE_DEFAULT_BASE_URL = `https://github.com/${RELEASE_REPOSITORY}/releases/download`;
 
 export function cliReleaseDownloadBaseUrl(
   version: string,
@@ -50,14 +43,13 @@ export function cliReleaseDownloadBaseUrl(
   return `${(baseUrl?.trim() || CLI_RELEASE_DEFAULT_BASE_URL).replace(/\/+$/, "")}/v${version}`;
 }
 
-/** `segments` added to `baseUrl`'s path, keeping its query, such as a signed mirror URL's token. */
+// `segments` added to `baseUrl`'s path, keeping its query, such as a signed mirror URL's token.
 export function releaseAssetUrl(baseUrl: string, ...segments: ReadonlyArray<string>): string {
   const url = new URL(baseUrl);
   url.pathname = [url.pathname.replace(/\/+$/, ""), ...segments.map(encodeURIComponent)].join("/");
   return url.toString();
 }
 
-/** A file of release `version`, from `baseUrl` laid out as GitHub's release downloads. */
 export function cliReleaseAssetUrl(
   version: string,
   fileName: string,
@@ -89,23 +81,17 @@ export function cliReleaseChannelOf(version: string): CliReleaseChannel {
   return channel === "nightly" || channel === "preview" ? channel : "stable";
 }
 
-/** Whether updating between these versions crosses Stable and Nightly. Preview builds cross nothing.
- * Hosts refuse a crossing outside a track switch, which checks the database first. */
 export function crossesReleaseTrack(fromVersion: string, toVersion: string): boolean {
   const from = cliReleaseChannelOf(fromVersion);
   const to = cliReleaseChannelOf(toVersion);
   return from !== to && from !== "preview" && to !== "preview";
 }
 
-/** The desktop update track a build belongs to. Preview builds have no feed and read as Stable. */
+// The desktop update track a build belongs to. Preview builds have no feed and read as Stable.
 export function desktopUpdateChannelOf(version: string): "latest" | "nightly" {
   return cliReleaseChannelOf(version) === "nightly" ? "nightly" : "latest";
 }
 
-/**
- * The update feed file a desktop app on this platform reads, which an update mirror publishes at
- * its root beside the release's CLI archives.
- */
 export function updateFeedFileName(
   channel: "latest" | "nightly",
   platform: NodeJS.Platform,
@@ -117,25 +103,12 @@ export function updateFeedFileName(
   return `${channel}.yml`;
 }
 
-/** Whether a track switch may install `found` after its database check cleared `checked`: any build
- * on the switch's track at least as new, since later releases only add migrations. */
-export function acceptsTrackSwitchRelease(
-  found: string,
-  channel: "latest" | "nightly",
-  checked: string,
-): boolean {
-  return (
-    cliReleaseChannelOf(found) === (channel === "nightly" ? "nightly" : "stable") &&
-    compareSemverVersions(found, checked) >= 0
-  );
-}
-
-/** Page until the channel matches; nightlies can push preview/stable releases past the first page. */
+// Page until the channel matches; nightlies can push preview/stable releases past the first page.
 export function cliReleaseIndexPageUrl(page: number): string {
-  return `https://api.github.com/repos/${CLI_RELEASE_REPOSITORY}/releases?per_page=100&page=${page}`;
+  return `https://api.github.com/repos/${RELEASE_REPOSITORY}/releases?per_page=100&page=${page}`;
 }
 
-/** Draft assets are not downloadable. */
+// Draft assets are not downloadable.
 export function newestCliReleaseVersion(
   releases: ReadonlyArray<{
     readonly tag_name: string;
@@ -150,15 +123,4 @@ export function newestCliReleaseVersion(
     if (cliReleaseChannelOf(version) === channel) return version;
   }
   return undefined;
-}
-
-const NpmReleaseMigrationManifest = Schema.Struct({
-  t3code: Schema.Struct({ databaseMigration: Schema.Int }),
-});
-const decodeNpmReleaseMigrationManifest = Schema.decodeUnknownOption(NpmReleaseMigrationManifest);
-
-/** Highest database migration a release's server knows, from its npm `t3` manifest. */
-export function npmReleaseDatabaseMigration(manifest: unknown): number | undefined {
-  return Option.getOrUndefined(decodeNpmReleaseMigrationManifest(manifest))?.t3code
-    .databaseMigration;
 }

@@ -142,7 +142,6 @@ import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerSelfUpdate from "./service/selfUpdate.ts";
-import * as NpmRelease from "./service/npmRelease.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
 import * as SourceControlRepositoryService from "./sourceControl/SourceControlRepositoryService.ts";
@@ -273,8 +272,7 @@ it.effect("resends a reveal kind and remote targets that outlast the snapshot ti
 
 it.effect("runs editor, remote open target and direct endpoint discovery side by side", () =>
   Effect.gen(function* () {
-    // Each discovery finishes only once the other two have started, so a
-    // config that ran them one after another would never resolve.
+    // A config that ran the discoveries one after another would never resolve.
     const editorsStarted = yield* Deferred.make<void>();
     const targetsStarted = yield* Deferred.make<void>();
     const endpointsStarted = yield* Deferred.make<void>();
@@ -811,8 +809,7 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
       withoutChildren?.threads.map((thread) => thread.id),
       ["parent", "live", ...recent, "old", "remote-parent", "remote-child-parent"],
     );
-    // A linked environment's clients nest its task under its parent, so that parent stays: an
-    // older settled thread or an idle subagent.
+    // A linked environment's clients nest its task under its parent, so that parent stays.
     const withoutOld = yield* firstSnapshot({ omitIdleSubagents: true, omitOlderSettled: true });
     assert.deepEqual(
       withoutOld?.threads.map((thread) => thread.id),
@@ -892,7 +889,6 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ServerLifecycleEvents.ServerLifecycleEvents)({}),
   Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({}),
   Layer.mock(ServerSelfUpdate.ServerSelfUpdate)({}),
-  Layer.mock(NpmRelease.NpmRelease)({}),
   Layer.mock(SessionStore.SessionStore)({ cookieName: "config-test", legacyCookieName: undefined }),
   Layer.mock(SourceControlDiscovery.SourceControlDiscovery)({}),
   Layer.mock(SourceControlRepositoryService.SourceControlRepositoryService)({}),
@@ -1126,8 +1122,7 @@ it.effect.each([
               sessionCookieName: "config-test-session",
             }),
         }),
-        // Signal subscription on either accessor so the test also fails, rather
-        // than hangs, against a handler that subscribes after the snapshot.
+        // Signal subscription on either accessor so a handler that subscribes after the snapshot fails instead of hanging.
         Layer.succeed(Keybindings.Keybindings, {
           ...keybindings,
           streamChanges: Stream.unwrap(keybindingsChanges),
@@ -2248,8 +2243,7 @@ it.effect("a publish whose push fails still refreshes the new remote", () =>
   ),
 );
 
-// Pruned history cannot be replayed: a cursor below the boundary must resync from a snapshot,
-// or, for a shell client that loads it over HTTP, be told to without the server building one.
+// Pruned history cannot be replayed: a cursor below the boundary must resync from a snapshot.
 it.effect.each([
   { scope: "thread", httpSnapshotFallback: false },
   { scope: "shell", httpSnapshotFallback: false },
@@ -2455,9 +2449,7 @@ it.effect.each(["thread", "shell"] as const)(
     }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
-// A cursor at the high-water missed nothing, even below the boundary; resuming must not resend
-// a snapshot. The shell cases are a client that just loaded the HTTP snapshot of a pruned
-// database: it gets the marker, and the project identities only when it does not name them.
+// A cursor at the high-water missed nothing, even below the boundary; resuming must not resend a snapshot.
 it.effect.each([
   { scope: "thread", knowsIdentities: false, isRepository: true, kinds: [] },
   {
@@ -2911,7 +2903,6 @@ const workflowStep: WorkflowStep = {
   endedAt: "2026-11-01T00:01:00.000Z",
 };
 
-/** A client for the workflow RPCs whose session holds `scopes`; `calls` records what reached the service. */
 const makeWorkflowClient = Effect.fn("test.makeWorkflowClient")(function* (
   scopes: ReadonlyArray<AuthEnvironmentScope>,
   calls: Array<unknown>,
@@ -2967,7 +2958,6 @@ const layerWorkflowRpcTest = Layer.mergeAll(
   Layer.mock(ServerBrowser.ServerBrowser)({}),
 );
 
-/** A client for the ACP Registry RPCs; `calls` records what reached the agent or the catalog. */
 const makeAcpRegistryClient = Effect.fn("test.makeAcpRegistryClient")(function* (
   calls: Array<string>,
   options: {

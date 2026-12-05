@@ -45,7 +45,6 @@ export interface UninstallPlan {
   readonly userdataDir: string;
 }
 
-/** Delete only launchers targeting this home's runtime/versions. */
 export const findOwnedLauncher = Effect.fn("cli.uninstall.find_launcher")(function* (input: {
   readonly launchedAs: string | undefined;
   readonly versionsDir: string;
@@ -66,7 +65,6 @@ export const findOwnedLauncher = Effect.fn("cli.uninstall.find_launcher")(functi
   return yield* findPosixLauncher({ launchedAs: input.launchedAs, versionsDir: input.versionsDir });
 });
 
-/** Whether `launcher` is a link, unedited `t3` script, or unedited `t3.cmd` into this home's runtime/versions. */
 const ownsLauncher = Effect.fn("cli.uninstall.owns_launcher")(function* (
   launcher: string,
   versionsDir: string,
@@ -78,8 +76,7 @@ const ownsLauncher = Effect.fn("cli.uninstall.owns_launcher")(function* (
     .realPath(versionsDir)
     .pipe(Effect.orElseSucceed(() => versionsDir));
   const scriptTarget = platform === "win32" ? undefined : yield* readPosixLauncherTarget(launcher);
-  // The link or script text keeps a pruned (dangling) target; the real path sees through a
-  // symlinked T3 home.
+  // The link or script text keeps a pruned target; the real path sees through a symlinked T3 home.
   const targets =
     platform === "win32"
       ? [
@@ -107,11 +104,6 @@ const ownsLauncher = Effect.fn("cli.uninstall.owns_launcher")(function* (
   );
 });
 
-/**
- * Launchers recorded in `runtime/launchers` by the install scripts and `t3 install` that still
- * point into this home's runtime/versions. npx can run a different version than the installed
- * one, so the launcher this process started from does not always name them.
- */
 export const findRecordedLaunchers = Effect.fn("cli.uninstall.find_recorded_launchers")(function* (
   versionsDir: string,
 ) {
@@ -127,8 +119,7 @@ export const findRecordedLaunchers = Effect.fn("cli.uninstall.find_recorded_laun
   return owned;
 });
 
-// cmd.exe needs verbatim quoting and literal paths, with delayed expansion disabled. The shell
-// starts in System32 and runs ping from there, whatever directory `t3 uninstall` was run in.
+// cmd.exe needs verbatim quoting and literal paths; the shell starts in System32 and runs ping from there.
 export function spawnWindowsRemoval(environment: NodeJS.ProcessEnv, dir: string) {
   const ping = windowsSystem32Path(environment, "ping.exe");
   return NodeChildProcess.spawn(
@@ -228,7 +219,7 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
     yield* Console.log(`Nothing to remove: t3 is not installed for ${input.baseDir}.`);
     if (!(yield* HostProcess.IsExecutable)) {
       yield* Console.log(
-        "  This t3 runs from a Node script, so it was installed by npm or built from source. Remove it the same way (`npm uninstall -g t3`, or delete the checkout).",
+        "  This t3 runs from a Node script, so it was built from source. Delete the checkout to remove it.",
       );
     }
     yield* logOtherHomeService(plan);

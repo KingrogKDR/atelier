@@ -285,7 +285,6 @@ export default defineConfig({
       },
       {
         files: ["apps/web/src/**", "apps/desktop/src/**"],
-        // Users still pick their own project icon from the full Lucide set.
         excludeFiles: ["apps/web/src/projectIconOptions.ts"],
         rules: { "t3code/no-sparkles-icon": "error" },
       },
@@ -341,19 +340,10 @@ export default defineConfig({
         rules: { "t3code/no-global-process-runtime": "off" },
       },
       {
-        // The `t3` npm launcher is published as plain, dependency-free Node.
-        files: ["scripts/npm-launcher/**"],
-        rules: {
-          "t3code/no-global-process-runtime": "off",
-          "t3code/namespace-node-imports": "off",
-        },
-      },
-      {
         files: ["apps/server/src/mcp/McpHttpServer.ts"],
         rules: { "t3code/no-raw-mcp-registration": "off" },
       },
       {
-        // The client RPC, the layer that builds it, and the tests that stand in for a person.
         files: [
           "apps/server/src/ws.ts",
           "apps/server/src/server.ts",

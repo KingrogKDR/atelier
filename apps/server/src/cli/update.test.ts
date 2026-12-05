@@ -58,7 +58,7 @@ it.effect("authenticates each release page until the requested channel is found"
     const httpClient = HttpClient.make((request) => {
       const url = new URL(request.url);
       assert.equal(url.origin, "https://api.github.com");
-      assert.equal(url.pathname, "/repos/pingdotgg/t3code/releases");
+      assert.equal(url.pathname, "/repos/KingrogKDR/atelier/releases");
       assert.equal(request.headers.accept, "application/vnd.github+json");
       assert.equal(request.headers.authorization, "Bearer gh-token");
       const page = url.searchParams.get("page") ?? "";
@@ -299,8 +299,7 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
           [entry("2.0.0"), ...args].map((arg) => `[${arg}]\n`).join(""),
         );
 
-        // Like the shell, a relative PATH entry resolves from the working directory, and a
-        // script nobody can execute is passed over.
+        // Like the shell, a relative PATH entry resolves from the working directory.
         const unrunnable = path.join(root, "unrunnable/t3");
         yield* fs.makeDirectory(path.dirname(unrunnable), { recursive: true });
         yield* fs.writeFileString(unrunnable, posixLauncherScript(entry("2.0.0")), { mode: 0o644 });

@@ -36,8 +36,8 @@
         "smoke-desktop-app.ts",
       ],
       "ignoreDependencies": ["esbuild"],
-      // The npm launcher is copied into the package, and knip-schemas tests write throwaway .knip-test-* projects.
-      "ignore": ["npm-launcher/**", ".knip-test-*/**"],
+      // knip-schemas tests write throwaway .knip-test-* projects.
+      "ignore": [".knip-test-*/**"],
     },
     "apps/server": {
       // Vite+ pack entries and the launcher used by installed background services.
