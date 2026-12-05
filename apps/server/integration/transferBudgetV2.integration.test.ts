@@ -34,9 +34,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
-import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
@@ -69,8 +67,6 @@ import {
 import { makeSqlStatementCounter } from "./SqlStatementCounter.integration.ts";
 import {
   formatTransferBudgetReport,
-  formatTransferBudgetResult,
-  formatTransferBudgetScenarios,
   transferBudgetViolations,
   type TransferBudgetRun,
 } from "./TransferBudgetReport.integration.ts";
@@ -93,10 +89,7 @@ import {
   turnEvents,
 } from "./TransferBudgetV2Fixture.integration.ts";
 
-// The opt-ins current web and mobile clients send, as client-runtime's boundedThreadSnapshotHttp.ts,
-// threadHistoryHttp.ts, shellSnapshotHttp.ts, threads.ts and shell.ts send them. Each is `Required`,
-// so an opt-in added to a contract fails typecheck here until this test sends it. An omitted field
-// differs per request (a cursor, or what the client holds), so each scenario sends its own.
+// Each opt-in is `Required`, so one added to a contract fails typecheck until this test sends it.
 const CLIENT_BOUNDED_OPT_INS = {
   compactTurnItems: "1",
   dedupeBodies: "1",
@@ -392,9 +385,7 @@ it.live("reports V2 thread HTTP and WebSocket transfer budgets", () =>
           const last = stored.at(-1)!;
           const threadTerminal = (item: StreamItem) =>
             "sequence" in item && item.sequence >= last.sequence;
-          // Shell items carry the shell read when their batch is projected, and unchanged
-          // shells are skipped, so a turn split across batches may never yield an item at
-          // the last sequence. Wait for the final shell instead.
+          // Unchanged shells are skipped, so a turn split across batches may never yield an item at the last sequence.
           const finalShell = yield* projection.getThreadShell(THREAD_ID);
           const shellTerminal = (item: StreamItem) =>
             item.kind === "thread.updated" && NodeUtil.isDeepStrictEqual(item.thread, finalShell);
@@ -552,8 +543,7 @@ it.live("reports V2 thread HTTP and WebSocket transfer budgets", () =>
           const { projectIdentities } = fleetShell;
           if (projectIdentities === undefined)
             return yield* Effect.die("Expected the shell snapshot to name its project identities");
-          // A cold connect subscribes from the snapshot it just loaded and names its identities.
-          // Without them the resume sends the project again, in a marked snapshot.
+          // A cold connect names its identities; without them the resume resends the project.
           const fleetShellSubscribe = yield* open({
             shell: true,
             afterSequence: fleetShell.snapshotSequence,
@@ -640,22 +630,7 @@ it.live("reports V2 thread HTTP and WebSocket transfer budgets", () =>
       );
       runs.push(run);
     }
-    const fs = yield* FileSystem.FileSystem;
-    const report = formatTransferBudgetReport(runs);
-    const outputPaths = yield* Config.all({
-      report: Config.String("T3CODE_TRANSFER_BUDGET_REPORT_PATH").pipe(Config.withDefault("")),
-      result: Config.String("T3CODE_TRANSFER_BUDGET_RESULT_PATH").pipe(Config.withDefault("")),
-      scenarios: Config.String("T3CODE_TRANSFER_BUDGET_SCENARIOS_PATH").pipe(
-        Config.withDefault(""),
-      ),
-    });
-    for (const [path, contents] of [
-      [outputPaths.report, report],
-      [outputPaths.result, formatTransferBudgetResult(runs)],
-      [outputPaths.scenarios, formatTransferBudgetScenarios(runs)],
-    ])
-      if (path && contents) yield* fs.writeFileString(path, contents);
-    yield* Effect.log(report);
+    yield* Effect.log(formatTransferBudgetReport(runs));
     assert.deepEqual(transferBudgetViolations(runs), []);
   }).pipe(Effect.provide(NodeServices.layer)),
 );

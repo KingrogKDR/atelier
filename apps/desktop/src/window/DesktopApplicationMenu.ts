@@ -90,24 +90,7 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       buttons: [m(msg("OK"))],
     });
   } else if (updateState.status === "available") {
-    const { response } = yield* electronDialog.showMessageBox({
-      type: "info",
-      title: m(msg("Update available")),
-      message:
-        updateState.availableVersion === null
-          ? m(msg("A new version of T3 Code is available."))
-          : m(msg("T3 Code {version} is available."), { version: updateState.availableVersion }),
-      detail: m(msg("You're running T3 Code {version}."), {
-        version: updateState.currentVersion,
-      }),
-      buttons: [
-        m(msg("Download", { $context: "button, downloads an app update" })),
-        m(msg("Later")),
-      ],
-      defaultId: 0,
-      cancelId: 1,
-    });
-    if (response === 0) yield* updates.download;
+    yield* updates.requestConfirmation;
   } else if (updateState.status === "downloading") {
     yield* electronDialog.showMessageBox({
       type: "info",
@@ -144,7 +127,7 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
         updateState.trackMismatch !== undefined
           ? m(
               msg(
-                "This {build} build can't update from the {saved} track on its own. Switch the update track back to {build}, or use Review beside Update track to retry the switch to {saved}.",
+                "This {build} build can't update from the {saved} track on its own. Install the latest {saved} build from the releases page.",
               ),
               {
                 build: trackLabel(updateState.trackMismatch.buildChannel),
@@ -221,8 +204,7 @@ export const make = Effect.gen(function* () {
       event: Electron.KeyboardEvent,
     ) => {
       if (event.triggeredByAccelerator === true) {
-        // Chromium pastes this chord itself except on macOS. Paste synchronously there:
-        // a renderer round trip can land after the terminal's own clipboard read.
+        // Chromium pastes this chord itself except on macOS, where a renderer round trip could land after the terminal's clipboard read.
         if (environment.platform === "darwin") {
           runSync(electronMenu.pasteAndMatchStyle);
         }

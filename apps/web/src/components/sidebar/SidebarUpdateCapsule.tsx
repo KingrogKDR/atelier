@@ -77,19 +77,18 @@ function localStatusLabel(
 
 export function SidebarUpdateCapsule({
   run,
-  current,
+  currentMachines,
   local,
   icon,
   onRestart,
 }: {
   readonly run: UpdateEverythingRun;
-  /** Every server as it is now, to rebuild the retry of a row restored after a relaunch. */
-  readonly current: ReadonlyArray<UpdateEverythingMachine>;
+  readonly currentMachines: ReadonlyArray<UpdateEverythingMachine>;
   readonly local: UpdateRunLocalState;
   readonly icon: ReactNode;
   readonly onRestart?: () => Promise<void>;
 }) {
-  const machines = useUpdateRunMachineViews(run, current);
+  const machines = useUpdateRunMachineViews(run, currentMachines);
   const hasActiveMachine = machines.some(
     ({ status }) => status !== "done" && status !== "failed" && status !== "waiting",
   );
@@ -106,19 +105,17 @@ export function SidebarUpdateCapsule({
       ? "@min-[5rem]/sidebar-update:block"
       : "@min-[12rem]/sidebar-update:block";
 
+  const restoredRetries = new Map(
+    machines.flatMap(({ machine, restoredRetry }) =>
+      restoredRetry === null ? [] : [[machine.environmentId, restoredRetry] as const],
+    ),
+  );
   const actionLabel =
     view.action === "later" ? gt("Later") : view.action === "retry" ? gt("Retry") : gt("Dismiss");
   const runAction = () => {
     if (view.action === "later") postponeUpdateRestart();
     else if (view.action === "retry") {
-      retryFailedUpdateRunServers(
-        updateServer,
-        new Map(
-          machines.flatMap(({ machine, restoredRetry }) =>
-            restoredRetry === null ? [] : [[machine.environmentId, restoredRetry] as const],
-          ),
-        ),
-      );
+      retryFailedUpdateRunServers(updateServer, restoredRetries);
     } else dismissSettledUpdateRunMachines();
   };
 
@@ -203,7 +200,7 @@ export function SidebarUpdateCapsule({
               </Button>
             </div>
           ) : null}
-          {machines.map(({ machine, status }) => (
+          {machines.map(({ machine, status, restoredRetry }) => (
             <div key={machine.environmentId} className="flex min-w-0 flex-col">
               <div className="flex items-center justify-between gap-3">
                 <span className="truncate">{machine.label}</span>
@@ -221,6 +218,24 @@ export function SidebarUpdateCapsule({
               </div>
               {machine.failure !== null ? (
                 <span className="break-words text-muted-foreground">{machine.failure}</span>
+              ) : null}
+              {status === "failed" &&
+              machines.length > 1 &&
+              (machine.server !== null || restoredRetry !== null) ? (
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  className="self-end"
+                  onClick={() =>
+                    retryFailedUpdateRunServers(
+                      updateServer,
+                      restoredRetries,
+                      machine.environmentId,
+                    )
+                  }
+                >
+                  {gt("Retry {machine}", { machine: machine.label })}
+                </Button>
               ) : null}
             </div>
           ))}

@@ -88,12 +88,16 @@ export function retryFailedUpdateRunServers(
     options: { readonly quiet: boolean },
   ) => Promise<ServerUpdateOutcome>,
   restored: ReadonlyMap<EnvironmentId, RestoredRetry> = new Map(),
+  onlyEnvironmentId?: EnvironmentId,
 ): void {
   const failed = (appAtomRegistry.get(updateEverythingRunAtom)?.machines ?? []).flatMap(
     (machine) => {
       const target = machine.server ?? restored.get(machine.environmentId);
       const targetVersion = target === "current" ? machine.handedOffVersion : target?.targetVersion;
-      return machine.result === "failed" && target !== undefined && targetVersion
+      return machine.result === "failed" &&
+        (onlyEnvironmentId === undefined || machine.environmentId === onlyEnvironmentId) &&
+        target !== undefined &&
+        targetVersion
         ? [
             {
               environmentId: machine.environmentId,
@@ -135,7 +139,20 @@ export function retryFailedUpdateRunServers(
         };
   });
   for (const { target, providerFailure } of pending) {
-    void update(target, { quiet: true }).then((outcome) =>
+    let giveUp: ReturnType<typeof setTimeout> | undefined;
+    const unresponsive = new Promise<ServerUpdateOutcome>((resolve) => {
+      giveUp = setTimeout(
+        () =>
+          resolve({
+            status: "failed",
+            message: m(
+              msg("No answer after {minutes} minutes", { minutes: HANDOFF_TIMEOUT_MS / 60_000 }),
+            ),
+          }),
+        HANDOFF_TIMEOUT_MS,
+      );
+    });
+    const retry = Promise.race([update(target, { quiet: true }), unresponsive]).then((outcome) =>
       settleUpdateRunMachine(
         target.environmentId,
         outcome.status === "updated"
@@ -146,7 +163,17 @@ export function retryFailedUpdateRunServers(
         { serverUpdated: outcome.status === "updated" },
       ),
     );
+    const handedOff = waitForServerUpdateHandoff(target.environmentId, retry).finally(() =>
+      clearTimeout(giveUp),
+    );
+    retriesInFlight.set(target.environmentId, handedOff);
+    void handedOff.then(() => {
+      if (retriesInFlight.get(target.environmentId) === handedOff) {
+        retriesInFlight.delete(target.environmentId);
+      }
+    });
   }
+  if (pending.length > 0) restartCountdown?.();
 }
 
 export function dismissSettledUpdateRunMachines(): void {
@@ -184,19 +211,46 @@ export function waitForServerUpdateHandoff(
 }
 
 let decideRestart: ((restart: boolean) => void) | null = null;
+let restartCountdown: (() => void) | null = null;
+const retriesInFlight = new Map<EnvironmentId, Promise<void>>();
 
 export function waitForUpdateRestart(delayMs: number): Promise<boolean> {
   return new Promise((resolve) => {
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const decide = (restart: boolean) => {
+      attempt += 1;
       clearTimeout(timer);
       decideRestart = null;
+      restartCountdown = null;
       resolve(restart);
     };
-    const timer = setTimeout(() => decide(true), delayMs);
+    const countDown = () => {
+      attempt += 1;
+      const current = attempt;
+      clearTimeout(timer);
+      const retries = (appAtomRegistry.get(updateEverythingRunAtom)?.machines ?? []).flatMap(
+        (machine) => {
+          const retry = retriesInFlight.get(machine.environmentId);
+          return machine.result === null && retry !== undefined ? [retry] : [];
+        },
+      );
+      if (retries.length > 0) {
+        setUpdateEverythingRun((run) => run && { ...run, phase: "servers", restartAt: null });
+        // Restarting mid-retry drops the host's request, so it would read as failed after relaunch.
+        void Promise.all(retries).then(() => {
+          if (attempt === current) countDown();
+        });
+        return;
+      }
+      setUpdateEverythingRun(
+        (run) => run && { ...run, phase: "countdown", restartAt: Date.now() + delayMs },
+      );
+      timer = setTimeout(() => decide(true), delayMs);
+    };
     decideRestart = decide;
-    setUpdateEverythingRun(
-      (run) => run && { ...run, phase: "countdown", restartAt: Date.now() + delayMs },
-    );
+    restartCountdown = countDown;
+    countDown();
   });
 }
 
@@ -225,8 +279,6 @@ const SavedResult = Schema.Struct({
   updatedProviders: Schema.Number,
   failures: Schema.Array(Schema.String),
   handedOff: Schema.optional(Schema.Array(HandedOffServer)),
-  // Restored track switches retry through their planner, not the capsule.
-  trackSwitch: Schema.optionalKey(Schema.Boolean),
 });
 const decodeSavedResult = Schema.decodeUnknownOption(Schema.fromJsonString(SavedResult));
 
@@ -261,7 +313,6 @@ export function saveUpdateEverythingResult(result: UpdateEverythingResult): void
         updatedProviders: result.updatedProviders,
         failures: result.failures,
         handedOff,
-        ...(run?.trackSwitch ? { trackSwitch: true } : {}),
       } satisfies typeof SavedResult.Type),
     );
   } catch {}
@@ -303,13 +354,9 @@ export function showUpdateEverythingResult(result: UpdateEverythingResult): void
   );
 }
 
-function followHandedOffServers(
-  servers: ReadonlyArray<HandedOffServer>,
-  trackSwitch: boolean,
-): void {
+function followHandedOffServers(servers: ReadonlyArray<HandedOffServer>): void {
   if (servers.length === 0) return;
   setUpdateEverythingRun(() => ({
-    ...(trackSwitch ? { trackSwitch: true } : {}),
     localVersion: null,
     phase: "servers",
     restartAt: null,
@@ -422,13 +469,12 @@ function followHandedOffServers(
   }
 }
 
-/** Reports, once per launch, how the update run that restarted the app ended. */
 export function startDesktopUpdateLaunchNotice(): () => void {
   const saved = takeSavedUpdateEverythingResult();
   if (saved) {
     const handedOff = saved.handedOff ?? [];
     showUpdateEverythingResult({ ...saved, restarting: handedOff.map((server) => server.label) });
-    followHandedOffServers(handedOff, saved.trackSwitch === true);
+    followHandedOffServers(handedOff);
   }
 
   let notifiedNotAppliedVersion: string | null = null;

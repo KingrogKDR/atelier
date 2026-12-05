@@ -34,10 +34,6 @@ const configuredHttpUrl = isSingleOriginDev ? undefined : process.env.VITE_HTTP_
 const configuredHostedAppChannel = process.env.VITE_HOSTED_APP_CHANNEL?.trim() || "";
 const configuredReleaseChannel =
   process.env.T3CODE_BUILT_DEV === "1" ? "dev" : process.env.VITE_RELEASE_CHANNEL?.trim() || "";
-const configuredDesktopUpdateRepository =
-  process.env.T3CODE_DESKTOP_UPDATE_REPOSITORY?.trim() ||
-  process.env.GITHUB_REPOSITORY?.trim() ||
-  "";
 const configuredHostedAppUrl = (() => {
   const explicitHostedAppUrl = process.env.VITE_HOSTED_APP_URL?.trim();
   if (explicitHostedAppUrl) {
@@ -53,16 +49,13 @@ const configuredHostedAppUrl = (() => {
 })();
 const sourcemapEnv = process.env.T3CODE_WEB_SOURCEMAP?.trim().toLowerCase();
 
-// `vp run dev --share --built` rebuilds on every change. The license manifest
-// is about 2 s of each build, and nothing in that mode reads it.
+// `vp run dev --share --built` rebuilds on every change and nothing in that mode reads the license manifest (about 2 s per build).
 const builtDev = process.env.T3CODE_BUILT_DEV === "1";
 
 const bundledDevEnv = process.env.T3CODE_BUNDLED_DEV?.trim().toLowerCase();
 const bundledDev = bundledDevEnv === "1" || bundledDevEnv === "true";
 
-// Bundled dev and `build --watch` pass Rolldown `exclude` but not Vite's default `ignored`, so
-// they watch node_modules. Those files are pnpm-store hardlinks shared by every worktree, so each
-// `vp i` or worktree removal elsewhere rebuilds every long-running server and leaks native memory.
+// Bundled dev and `build --watch` ignore Vite's default `ignored` and watch node_modules; its pnpm-store hardlinks are shared by every worktree, so installs elsewhere rebuild every server and leak native memory.
 const rolldownWatchExclude = [/[\\/]node_modules[\\/]/];
 
 const buildSourcemap: boolean | "hidden" =
@@ -88,8 +81,7 @@ const unitTestProject = {
   },
 } satisfies TestProjectInlineConfiguration;
 
-// Hash checkout paths to ports 20000-23999; Vitest's fixed port collides under inherited strictPort.
-// Stay below ephemeral ranges: Windows reserves Hyper-V/WSL blocks there and EACCES is not skipped.
+// Hash checkout paths to ports 20000-23999, below ephemeral ranges: Vitest's fixed port collides under inherited strictPort, and Windows reserves Hyper-V/WSL blocks above.
 const browserTestApiPort = 20_000 + ((Hash.string(import.meta.dirname) >>> 0) % 4_000);
 
 const browserTestProject = {
@@ -142,8 +134,7 @@ const browserTestProject = {
       instances: [{ browser: "chromium" }],
       screenshotFailures: false,
       commands: {
-        // Playwright's mouse outlives each test, so whatever mounts under its last
-        // position starts hovered. test/browserSetup.ts parks it off the page before each test.
+        // Playwright's mouse outlives each test, so whatever mounts under its last position starts hovered; test/browserSetup.ts parks it.
         resetPointer: async ({ page }) => {
           await page.mouse.move(-1, -1);
         },
@@ -206,8 +197,7 @@ function devCompressionPlugin(): Plugin {
   };
 }
 
-// A static import cycle between chunks can run a chunk before the values it imports exist,
-// which blanks the app at boot. Fail the build instead of shipping it.
+// A static import cycle between chunks can run a chunk before its imports exist and blank the app at boot; fail the build instead.
 function chunkCycleGuardPlugin(): Plugin {
   return {
     name: "t3code:chunk-cycle-guard",
@@ -230,8 +220,7 @@ function chunkCycleGuardPlugin(): Plugin {
   };
 }
 
-// Bundled dev never evicts emitted files from memory (vitejs/vite#23781), so hashed names keep
-// a copy of every changed chunk from every rebuild. Fixed names overwrite the previous copy.
+// Bundled dev never evicts emitted files from memory (vitejs/vite#23781); fixed names overwrite instead of keeping every rebuild's copy.
 function bundledDevStableNamesPlugin(): Plugin {
   return {
     name: "t3code:bundled-dev-stable-names",
@@ -244,9 +233,7 @@ function bundledDevStableNamesPlugin(): Plugin {
   };
 }
 
-// Stamps index.html's title with the name branding.ts resolves once the app
-// loads, so a tab opens on the right channel instead of flashing another's.
-// Desktop swaps in its injected branding from an inline script in index.html.
+// Stamps index.html's title with the resolved branding so a tab opens on the right channel; desktop injects its own from an inline script.
 function bootstrapTitlePlugin(): Plugin {
   let development = false;
   return {
@@ -274,8 +261,7 @@ const configuredAllowedHosts = (process.env.T3CODE_DEV_ALLOWED_HOSTS ?? "")
 const allowedHosts = [".ts.net", ...configuredAllowedHosts];
 
 export default defineConfig(({ command }) => {
-  // `vp dev` and `--built` dev pair this client with a server run from source, which reports the
-  // manifest version. Only a production build is paired with a packed server.
+  // `vp dev` and `--built` dev pair with a server run from source, which reports the manifest version; only a production build pairs with a packed server.
   const configuredAppVersion =
     process.env.APP_VERSION?.trim() ||
     (command === "build" && !builtDev
@@ -331,9 +317,6 @@ export default defineConfig(({ command }) => {
       "import.meta.env.VITE_HTTP_URL": JSON.stringify(configuredHttpUrl ?? ""),
       "import.meta.env.VITE_HOSTED_APP_URL": JSON.stringify(configuredHostedAppUrl ?? ""),
       "import.meta.env.VITE_HOSTED_APP_CHANNEL": JSON.stringify(configuredHostedAppChannel),
-      "import.meta.env.T3CODE_DESKTOP_UPDATE_REPOSITORY": JSON.stringify(
-        configuredDesktopUpdateRepository,
-      ),
       "import.meta.env.VITE_RELEASE_CHANNEL": JSON.stringify(configuredReleaseChannel),
       "import.meta.env.APP_VERSION": JSON.stringify(configuredAppVersion),
     },
@@ -349,8 +332,7 @@ export default defineConfig(({ command }) => {
       port,
       strictPort: true,
       allowedHosts,
-      // Warm the module graph before first request to avoid serial import transforms over tailnet.
-      // Bundled dev ignores this; warmBundledDevPlugin handles it there.
+      // Warm the module graph before first request to avoid serial import transforms over tailnet; bundled dev ignores this.
       warmup: {
         clientFiles: ["./src/main.tsx"],
       },
@@ -363,8 +345,7 @@ export default defineConfig(({ command }) => {
                 prefix,
                 {
                   target: devProxyTarget,
-                  // Keep the client's Host: OAuth metadata and cookie Origin checks
-                  // compare against the URL the client used.
+                  // Keep the client's Host: OAuth metadata and cookie Origin checks compare against the URL the client used.
                   changeOrigin: false,
                   ...(prefix === "/ws" || prefix === "/api" ? { ws: true } : {}),
                 },

@@ -4,51 +4,29 @@ import type {
   DesktopUpdateActionResult,
   DesktopUpdateState,
 } from "@t3tools/contracts";
-import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { desktopUpdateChannelOf, RELEASE_REPOSITORY } from "@t3tools/shared/cliRelease";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
 import { channelSwitchLabel } from "./sidebar/updateEverything.logic";
 
-export type DesktopUpdateButtonAction = "download" | "install" | "none";
+export type DesktopUpdateButtonAction = "download" | "confirming" | "install" | "none";
 
-const DEFAULT_DESKTOP_RELEASE_REPOSITORY = "pingdotgg/t3code";
-const GITHUB_REPOSITORY_SEGMENT = /^[A-Za-z0-9._-]+$/u;
-
-function isValidRepositorySegment(value: string | undefined): value is string {
-  return (
-    value !== undefined && value !== "." && value !== ".." && GITHUB_REPOSITORY_SEGMENT.test(value)
-  );
-}
-
-function desktopReleaseRepositoryUrl(repository: string | undefined): string {
-  const configuredRepository = repository?.trim() ?? "";
-  const [owner, name, ...extra] = configuredRepository.split("/");
-  const releaseRepository =
-    isValidRepositorySegment(owner) && isValidRepositorySegment(name) && extra.length === 0
-      ? configuredRepository
-      : DEFAULT_DESKTOP_RELEASE_REPOSITORY;
-  return `https://github.com/${releaseRepository}/releases`;
-}
+const DESKTOP_RELEASES_URL = `https://github.com/${RELEASE_REPOSITORY}/releases`;
 
 /** The download RPC can beat the updater's downloadedVersion event; fall back to the requested version. */
 export function getDesktopUpdateDownloadedVersion(state: DesktopUpdateState): string | null {
   return state.downloadedVersion ?? state.availableVersion;
 }
 
-export function getDesktopUpdateReleaseUrl(
-  version: string | null,
-  repository: string | undefined = import.meta.env.T3CODE_DESKTOP_UPDATE_REPOSITORY,
-): string | null {
+export function getDesktopUpdateReleaseUrl(version: string | null): string | null {
   const normalizedVersion = version?.trim();
   if (!normalizedVersion) return null;
-  return `${desktopReleaseRepositoryUrl(repository)}/tag/v${encodeURIComponent(normalizedVersion)}`;
+  return `${DESKTOP_RELEASES_URL}/tag/v${encodeURIComponent(normalizedVersion)}`;
 }
 
-export function getDesktopUpdateReleaseHistoryUrl(
-  repository: string | undefined = import.meta.env.T3CODE_DESKTOP_UPDATE_REPOSITORY,
-): string {
-  return desktopReleaseRepositoryUrl(repository);
+export function getDesktopUpdateReleaseHistoryUrl(): string {
+  return DESKTOP_RELEASES_URL;
 }
 
 export function resolveDesktopUpdateButtonAction(
@@ -65,12 +43,20 @@ export function resolveDesktopUpdateButtonAction(
   if (state.status === "available") {
     return "download";
   }
-  if (state.status === "error") {
-    if (state.errorContext === "download" && state.availableVersion) {
-      return "download";
-    }
+  if (state.status === "confirming") {
+    return "confirming";
   }
   return "none";
+}
+
+/** The confirmation shows the offered release only; the rest of the feed's history stays a link. */
+export function getDesktopUpdateConfirmationState(state: DesktopUpdateState): DesktopUpdateState {
+  const offered = state.releaseNotes.filter((note) => note.version === state.availableVersion);
+  return {
+    ...state,
+    releaseNotes: offered,
+    omittedReleaseCount: state.omittedReleaseCount + state.releaseNotes.length - offered.length,
+  };
 }
 
 export function shouldShowArm64IntelBuildWarning(state: DesktopUpdateState | null): boolean {
@@ -78,7 +64,7 @@ export function shouldShowArm64IntelBuildWarning(state: DesktopUpdateState | nul
 }
 
 export function isDesktopUpdateButtonDisabled(state: DesktopUpdateState | null): boolean {
-  return state?.status === "downloading";
+  return state?.status === "downloading" || state?.status === "confirming";
 }
 
 export function getArm64IntelBuildWarningDescription(
@@ -90,7 +76,7 @@ export function getArm64IntelBuildWarningDescription(
   }
 
   const action = resolveDesktopUpdateButtonAction(state);
-  if (action === "download") {
+  if (action === "download" || action === "confirming") {
     return resolve(
       msg(
         "This Mac has Apple Silicon, but T3 Code is still running the Intel build under Rosetta. Download the available update to switch to the native Apple Silicon build.",
@@ -124,16 +110,12 @@ export function getDesktopUpdateButtonTooltip(
       msg("Update {version} did not apply. Click to retry.", { version: state.notAppliedVersion }),
     );
   }
-  if (
-    (state.status === "available" || state.status === "error") &&
-    state.errorContext === "download" &&
-    state.availableVersion
-  ) {
+  if (state.status === "available" && state.errorContext === "download" && state.availableVersion) {
     return resolve(
       msg("Download failed for {version}. Click to retry.", { version: state.availableVersion }),
     );
   }
-  if (state.status === "available") {
+  if (state.status === "available" || state.status === "confirming") {
     return state.availableVersion === null
       ? resolve(msg("Update available ready to download"))
       : resolve(msg("Update {version} ready to download", { version: state.availableVersion }));
@@ -221,10 +203,7 @@ export function getDesktopUpdateActionError(result: DesktopUpdateActionResult): 
   return message.length > 0 ? message : null;
 }
 
-/**
- * macOS can refuse the restart after installUpdate resolves; the desktop then reports it as a
- * later state with errorContext "install". Success quits the app, so this never resolves then.
- */
+/** macOS can refuse the restart after installUpdate resolves; success quits the app, so this never resolves then. */
 export async function installDesktopUpdate(
   bridge: Pick<DesktopBridge, "installUpdate" | "onUpdateState">,
   expectedVersion?: string,
@@ -256,11 +235,13 @@ export function shouldToastDesktopUpdateActionResult(result: DesktopUpdateAction
 export function canCheckForUpdate(state: DesktopUpdateState | null): boolean {
   if (!state || !state.enabled) return false;
   return (
-    state.status !== "checking" && state.status !== "downloading" && state.status !== "disabled"
+    state.status !== "checking" &&
+    state.status !== "confirming" &&
+    state.status !== "downloading" &&
+    state.status !== "disabled"
   );
 }
 
-/** `managedDenial` is this machine's policy refusing updates (`managedUpdatesDenial`); it wins. */
 export function getDesktopUpdateDisabledReason(
   state: Pick<DesktopUpdateState, "enabled" | "status" | "message"> | null,
   managedDenial?: string,

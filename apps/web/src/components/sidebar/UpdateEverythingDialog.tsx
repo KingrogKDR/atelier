@@ -1,11 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import { EnvironmentId } from "@t3tools/contracts";
+import { type DesktopUpdateState, EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { ChevronRightIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { Fragment, type RefObject, useRef } from "react";
 
 import { environmentThreadShells } from "~/state/threads";
+import { getDesktopUpdateConfirmationState } from "../desktopUpdate.logic";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -19,6 +20,7 @@ import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { ScrollArea } from "../ui/scroll-area";
+import { SidebarUpdateReleaseNotesList } from "./SidebarUpdateReleaseNotes";
 import type { RestartingMachine, UpdateEverythingRow } from "./updateEverything.logic";
 
 const isRunning = (status: string) =>
@@ -47,16 +49,8 @@ interface UpdateEverythingDialogProps {
   readonly providerCount: number;
   readonly rows: ReadonlyArray<UpdateEverythingRow>;
   readonly restarts: ReadonlyArray<RestartingMachine>;
+  readonly localUpdate: DesktopUpdateState | null;
   readonly onConfirm: () => void;
-  /** Overrides the "Update N machines?" title, for an update-track switch. */
-  readonly title?: string;
-  readonly confirmLabel?: string;
-  readonly notes?: ReadonlyArray<string>;
-  /** Shown in place of running-thread counts; disables the confirm button. */
-  readonly disabledReason?: string | null;
-  /** The confirmed work is starting; it cannot be cancelled from here. */
-  readonly busy?: boolean;
-  /** Machines are still looking for provider updates, so more rows can appear. */
   readonly checking?: boolean;
 }
 
@@ -98,13 +92,9 @@ function UpdateEverythingDialogContent({
   providerCount,
   rows,
   restarts,
+  localUpdate,
   onConfirm,
   cancelRef,
-  title,
-  confirmLabel,
-  notes = [],
-  disabledReason = null,
-  busy = false,
   checking = false,
 }: UpdateEverythingDialogContentProps) {
   const gt = useGT();
@@ -134,10 +124,9 @@ function UpdateEverythingDialogContent({
     <>
       <AlertDialogHeader className="shrink-0">
         <AlertDialogTitle>
-          {title ??
-            gt("{count, plural, one {Update {count} machine?} other {Update {count} machines?}}", {
-              count: updating.length,
-            })}
+          {gt("{count, plural, one {Update {count} machine?} other {Update {count} machines?}}", {
+            count: updating.length,
+          })}
         </AlertDialogTitle>
         <AlertDialogDescription>
           {version !== null ? (
@@ -159,11 +148,6 @@ function UpdateEverythingDialogContent({
       </AlertDialogHeader>
       <ScrollArea scrollFade>
         <div className="flex flex-col gap-3 px-6 pb-4">
-          {notes.map((note) => (
-            <p key={note} className="text-muted-foreground text-sm">
-              {note}
-            </p>
-          ))}
           {/* Machine names truncate first. Provider lists wrap between names, never inside one. */}
           <div
             role="table"
@@ -221,6 +205,17 @@ function UpdateEverythingDialogContent({
               </div>
             ))}
           </div>
+          {localUpdate !== null && localUpdate.releaseNotes.length > 0 ? (
+            <section>
+              <h3 className="text-xs leading-4 font-medium text-muted-foreground">
+                {gt("What's new in this app")}
+              </h3>
+              <SidebarUpdateReleaseNotesList
+                shell={window.desktopBridge}
+                state={getDesktopUpdateConfirmationState(localUpdate)}
+              />
+            </section>
+          ) : null}
           {skipped.length > 0 ? (
             <Collapsible>
               <CollapsibleTrigger className="flex items-center gap-1 text-muted-foreground text-xs hover:text-foreground data-panel-open:[&_svg]:rotate-90">
@@ -246,11 +241,7 @@ function UpdateEverythingDialogContent({
         </div>
       </ScrollArea>
       <AlertDialogFooter>
-        {disabledReason !== null ? (
-          <p className="self-center text-sm max-sm:order-1 max-sm:text-center sm:mr-auto">
-            {disabledReason}
-          </p>
-        ) : running > 0 ? (
+        {running > 0 ? (
           <p className="self-center text-muted-foreground text-sm max-sm:order-1 max-sm:text-center sm:mr-auto">
             {stopped === 0
               ? gt(
@@ -271,11 +262,11 @@ function UpdateEverythingDialogContent({
                   )}`}
           </p>
         ) : null}
-        <AlertDialogClose ref={cancelRef} render={<Button variant="outline" disabled={busy} />}>
+        <AlertDialogClose ref={cancelRef} render={<Button variant="outline" />}>
           <T>Cancel</T>
         </AlertDialogClose>
-        <Button disabled={disabledReason !== null || busy} onClick={onConfirm}>
-          {confirmLabel ?? gt("Update", { $context: "verb, confirms the update" })}
+        <Button onClick={onConfirm}>
+          {gt("Update", { $context: "verb, confirms the update" })}
         </Button>
       </AlertDialogFooter>
     </>

@@ -50,12 +50,11 @@ const releaseFeed = (...versions: ReadonlyArray<string>) =>
     `<feed xmlns="http://www.w3.org/2005/Atom">${versions
       .map(
         (version) =>
-          `<entry><link rel="alternate" type="text/html" href="https://github.com/pingdotgg/t3code/releases/tag/v${version}"/><title>${releaseTitle(version)}</title><content type="html">&lt;ul&gt;&lt;li&gt;${version} change&lt;/li&gt;&lt;/ul&gt;</content></entry>`,
+          `<entry><link rel="alternate" type="text/html" href="https://github.com/KingrogKDR/atelier/releases/tag/v${version}"/><title>${releaseTitle(version)}</title><content type="html">&lt;ul&gt;&lt;li&gt;${version} change&lt;/li&gt;&lt;/ul&gt;</content></entry>`,
       )
       .join("")}</feed>`,
   );
 
-/** The update info electron-updater's GitHub provider reports when /releases/latest names `version`. */
 const stableUpdateInfo = (
   feed: ReleaseFeed,
   version: string,
@@ -79,7 +78,6 @@ const stableUpdateInfo = (
   };
 };
 
-// Subscribes before emitting, so the state the emit publishes is the one awaited, not a scheduler yield.
 const nextPublishedState = (emit: () => void) =>
   Effect.gen(function* () {
     const updates = yield* DesktopUpdates.DesktopUpdates;
@@ -91,29 +89,16 @@ const nextPublishedState = (emit: () => void) =>
   });
 
 describe("DesktopUpdates", () => {
-  it.effect("updates Linux .deb installs and leaves other non-AppImage installs off", () =>
-    Effect.gen(function* () {
-      const linuxState = (packageType: string | undefined) =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            const updates = yield* DesktopUpdates.DesktopUpdates;
-            const desktopState = yield* DesktopState.DesktopState;
-            yield* updates.configure;
-            return {
-              state: yield* updates.getState,
-              canInstallUpdates: yield* Ref.get(desktopState.canInstallUpdates),
-            };
-          }),
-        ).pipe(Effect.provide(makeHarness({ platform: "linux", packageType }).layer));
-
-      const deb = yield* linuxState("deb\n");
-      assert.equal(deb.state.status, "idle");
-      assert.isTrue(deb.canInstallUpdates);
-
-      const unmarked = yield* linuxState(undefined);
-      assert.equal(unmarked.state.status, "disabled");
-      assert.isFalse(unmarked.canInstallUpdates);
-    }),
+  it.effect("leaves automatic updates off for Linux installs that are not an AppImage", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        const desktopState = yield* DesktopState.DesktopState;
+        yield* updates.configure;
+        assert.equal((yield* updates.getState).status, "disabled");
+        assert.isFalse(yield* Ref.get(desktopState.canInstallUpdates));
+      }),
+    ).pipe(Effect.provide(makeHarness({ platform: "linux" }).layer)),
   );
 
   it.effect("keeps the disabled reason available after configuration and channel changes", () => {
@@ -188,6 +173,95 @@ describe("DesktopUpdates", () => {
         assert.equal(state.status, "available");
         assert.equal(state.availableVersion, "1.2.5");
         assert.isNull(state.downloadedVersion);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("a check that finds an update only offers it and downloads nothing", () => {
+    const harness = makeHarness({
+      checkForUpdates: Effect.sync(() => harness.emit("update-available", { version: "1.2.4" })),
+    });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        yield* updates.check("poll");
+        yield* flushCallbacks;
+
+        assert.equal((yield* updates.getState).status, "available");
+        assert.equal(harness.downloadCount(), 0);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("refuses to download an update that was not confirmed", () => {
+    const harness = makeHarness();
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        harness.emit("update-available", { version: "1.2.4" });
+        yield* flushCallbacks;
+
+        const result = yield* updates.download;
+        assert.isFalse(result.accepted);
+        assert.isFalse(result.completed);
+        assert.equal(result.state.status, "available");
+        assert.equal(harness.downloadCount(), 0);
+        assert.equal(harness.checkCount(), 0);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("downloads after a confirmation and not after it is cancelled", () => {
+    const harness = makeHarness({
+      downloadUpdate: Effect.sync(() => harness.emit("update-downloaded", { version: "1.2.4" })),
+    });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        harness.emit("update-available", { version: "1.2.4" });
+        yield* flushCallbacks;
+
+        assert.equal((yield* updates.requestConfirmation).status, "confirming");
+        const cancelled = yield* updates.cancelConfirmation;
+        assert.equal(cancelled.status, "available");
+        assert.equal(cancelled.availableVersion, "1.2.4");
+        assert.isFalse((yield* updates.download).accepted);
+        assert.equal(harness.downloadCount(), 0);
+
+        yield* updates.requestConfirmation;
+        const result = yield* updates.download;
+        yield* flushCallbacks;
+        assert.isTrue(result.completed);
+        assert.equal(harness.downloadCount(), 1);
+        assert.equal((yield* updates.getState).status, "downloaded");
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("keeps a dismissed offer hidden until the next check", () => {
+    const harness = makeHarness({
+      checkForUpdates: Effect.sync(() => harness.emit("update-available", { version: "1.2.4" })),
+    });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        yield* updates.check("poll");
+        yield* flushCallbacks;
+
+        assert.isTrue((yield* updates.dismiss).dismissed);
+        yield* updates.check("poll");
+        yield* flushCallbacks;
+        const state = yield* updates.getState;
+        assert.equal(state.status, "available");
+        assert.isUndefined(state.dismissed);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
@@ -293,7 +367,7 @@ describe("DesktopUpdates", () => {
   it.effect.each([
     { action: "download", offer: "update-available", found: null, accepted: true },
     { action: "install", offer: "update-downloaded", found: null, accepted: true },
-    { action: "download", offer: "update-available", found: "1.2.5", accepted: true },
+    { action: "download", offer: "update-available", found: "1.2.5", accepted: false },
     { action: "install", offer: "update-downloaded", found: "1.2.5", accepted: false },
   ] as const)(
     "a $action waiting out a refresh check acts on what it found ($found)",
@@ -322,6 +396,7 @@ describe("DesktopUpdates", () => {
 
             const checkFiber = yield* updates.check("poll").pipe(Effect.forkScoped);
             yield* Deferred.await(checkStarted);
+            if (action === "download") yield* updates.requestConfirmation;
             const actionFiber = yield* updates[action].pipe(Effect.forkScoped);
             yield* flushCallbacks;
 
@@ -330,7 +405,9 @@ describe("DesktopUpdates", () => {
             assert.equal((yield* Fiber.join(actionFiber)).accepted, accepted);
             const state = yield* updates.getState;
             assert.equal(state.availableVersion, found ?? "1.2.4");
-            if (action === "download") assert.equal(state.status, "downloading");
+            if (action === "download") {
+              assert.equal(state.status, found === null ? "downloading" : "available");
+            }
           }),
         ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
       }),
@@ -466,6 +543,7 @@ describe("DesktopUpdates", () => {
         harness.emit("update-available", { version: "1.2.4" });
         yield* flushCallbacks;
 
+        yield* updates.requestConfirmation;
         const result = yield* updates.download;
         assert.isTrue(result.accepted);
         assert.isFalse(result.completed);
@@ -498,6 +576,7 @@ describe("DesktopUpdates", () => {
         harness.emit("update-available", { version: "1.2.4" });
         yield* flushCallbacks;
 
+        yield* updates.requestConfirmation;
         const result = yield* updates.download;
         assert.isFalse(result.completed);
 
@@ -508,49 +587,42 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
-  it.effect("downloads the newest release published since the last check", () => {
-    // electron-updater downloads the release its last checkForUpdates found.
+  it.effect(
+    "returns to available instead of downloading a release published since the confirmation",
+    () => {
+      let published = "1.2.4";
+      const harness = makeHarness({
+        checkForUpdates: Effect.sync(() =>
+          harness.emit("update-available", { version: published }),
+        ),
+      });
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          yield* updates.check("poll");
+          yield* flushCallbacks;
+          yield* updates.requestConfirmation;
+
+          published = "1.2.5";
+          const result = yield* updates.download;
+          const state = yield* updates.getState;
+          assert.isFalse(result.completed);
+          assert.equal(state.status, "available");
+          assert.equal(state.availableVersion, "1.2.5");
+          assert.equal(harness.downloadCount(), 0);
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    },
+  );
+
+  it.effect("installs the confirmed download even when a newer release is published", () => {
     let published = "1.2.4";
-    let lastChecked: string | undefined;
-    const harness = makeHarness({
-      checkForUpdates: Effect.sync(() => {
-        lastChecked = published;
-        harness.emit("update-available", { version: published });
-      }),
-      downloadUpdate: Effect.sync(() => {
-        harness.emit("update-downloaded", { version: lastChecked });
-      }),
-    });
-
-    return Effect.scoped(
-      Effect.gen(function* () {
-        const updates = yield* DesktopUpdates.DesktopUpdates;
-        yield* updates.configure;
-        yield* updates.check("poll");
-        yield* flushCallbacks;
-        assert.equal((yield* updates.getState).availableVersion, "1.2.4");
-
-        published = "1.2.5";
-        const result = yield* updates.download;
-        yield* flushCallbacks;
-        assert.isTrue(result.completed);
-        assert.equal((yield* updates.getState).downloadedVersion, "1.2.5");
-      }),
-    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
-  });
-
-  it.effect("installs a release published after the retained download", () => {
-    let published = "1.2.4";
-    let lastChecked: string | undefined;
     let installedVersion: string | null | undefined;
     const harness = makeHarness({
-      checkForUpdates: Effect.sync(() => {
-        lastChecked = published;
-        harness.emit("update-available", { version: published });
-      }),
-      downloadUpdate: Effect.sync(() => {
-        harness.emit("update-downloaded", { version: lastChecked });
-      }),
+      checkForUpdates: Effect.sync(() => harness.emit("update-available", { version: published })),
+      downloadUpdate: Effect.sync(() => harness.emit("update-downloaded", { version: "1.2.4" })),
       quitAndInstall: Effect.sync(() => {
         installedVersion = harness.sentStates.at(-1)?.downloadedVersion;
       }),
@@ -562,18 +634,16 @@ describe("DesktopUpdates", () => {
         yield* updates.configure;
         yield* updates.check("poll");
         yield* flushCallbacks;
+        yield* updates.requestConfirmation;
         yield* updates.download;
         yield* flushCallbacks;
-        assert.equal((yield* updates.getState).downloadedVersion, "1.2.4");
 
         published = "1.2.5";
         const checksBefore = harness.checkCount();
         const result = yield* updates.installPrepared("1.2.4");
         assert.isTrue(result.accepted);
-        // A second check before downloading could find a stale feed's older release.
-        assert.equal(harness.checkCount(), checksBefore + 1);
-        assert.equal(harness.quitAndInstalls(), 1);
-        assert.equal(installedVersion, "1.2.5");
+        assert.equal(harness.checkCount(), checksBefore);
+        assert.equal(installedVersion, "1.2.4");
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
@@ -606,43 +676,15 @@ describe("DesktopUpdates", () => {
         yield* updates.check("poll");
         yield* flushCallbacks;
 
+        yield* updates.requestConfirmation;
         const result = yield* updates.download;
         yield* flushCallbacks;
         assert.isTrue(result.completed);
         assert.equal((yield* updates.getState).downloadedVersion, "1.2.4");
-        // Remote requests treat a published error after their own check as final.
         assert.notInclude(
           harness.sentStates.map((state) => state.status),
           "error",
         );
-      }),
-    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
-  });
-
-  it.effect("installs the retained download when a stale feed offers an older release", () => {
-    let published = "1.2.5";
-    let installedVersion: string | null | undefined;
-    const harness = makeHarness({
-      checkForUpdates: Effect.sync(() => harness.emit("update-available", { version: published })),
-      downloadUpdate: Effect.sync(() => harness.emit("update-downloaded", { version: "1.2.5" })),
-      quitAndInstall: Effect.sync(() => {
-        installedVersion = harness.sentStates.at(-1)?.downloadedVersion;
-      }),
-    });
-
-    return Effect.scoped(
-      Effect.gen(function* () {
-        const updates = yield* DesktopUpdates.DesktopUpdates;
-        yield* updates.configure;
-        yield* updates.check("poll");
-        yield* updates.download;
-        yield* flushCallbacks;
-
-        published = "1.2.4";
-        const result = yield* updates.installPrepared("1.2.5");
-        assert.isTrue(result.accepted);
-        assert.equal(harness.downloadCount(), 1);
-        assert.equal(installedVersion, "1.2.5");
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
@@ -666,6 +708,7 @@ describe("DesktopUpdates", () => {
         const updates = yield* DesktopUpdates.DesktopUpdates;
         yield* updates.configure;
         yield* updates.check("poll");
+        yield* updates.requestConfirmation;
         yield* updates.download;
         yield* flushCallbacks;
         assert.equal(harness.downloadCount(), 1);
@@ -704,6 +747,7 @@ describe("DesktopUpdates", () => {
           harness.emit("update-available", { version: "1.2.4" });
           yield* flushCallbacks;
 
+          yield* updates.requestConfirmation;
           const downloadFiber = yield* updates.download.pipe(Effect.forkScoped);
           yield* Deferred.await(actionStarted);
           yield* Fiber.interrupt(downloadFiber);
@@ -712,6 +756,7 @@ describe("DesktopUpdates", () => {
           assert.equal(interruptedState.status, "available");
           assert.isNull(interruptedState.message);
 
+          yield* updates.requestConfirmation;
           const retry = yield* updates.download;
           assert.isTrue(retry.accepted);
           assert.isTrue(retry.completed);
@@ -772,7 +817,6 @@ describe("DesktopUpdates", () => {
         assert.deepEqual(markersAtStop, [
           environment.path.join(environment.baseDir, "runtime", DESKTOP_UPDATE_RESTART_MARKER_FILE),
         ]);
-        // SSH launchers wait on this until the replacement backend publishes its runtime.
         assert.deepEqual(JSON.parse(inProgressAtStop ?? "null"), {
           startedAt: 1_000,
           expiresAt: 61_000,
@@ -1082,7 +1126,6 @@ describe("DesktopUpdates", () => {
       Effect.gen(function* () {
         const updates = yield* DesktopUpdates.DesktopUpdates;
         yield* updates.configure;
-        // A backed-out switch's download keeps reporting progress until it finishes.
         harness.emit("download-progress", { percent: 40 });
         yield* flushCallbacks;
         harness.emit("update-downloaded", { version: "1.2.4-nightly.20261027.1" });
@@ -1107,7 +1150,6 @@ describe("DesktopUpdates", () => {
         yield* updates.setChannel("latest");
         yield* updates.check("remote-update", { allowDowngrade: true });
 
-        // Back on its own Stable track the build never needs an older release.
         assert.deepEqual(harness.checkAllowedDowngrade.slice(before), [true, false, true]);
         assert.isFalse(harness.allowDowngrade());
       }),
@@ -1206,7 +1248,6 @@ describe("DesktopUpdates", () => {
   });
 
   it.effect("keeps a saved Stable track across a restart without offering an older release", () => {
-    // A Nightly build whose switch to Stable did not finish before the app quit.
     const harness = makeHarness({ appVersion: "1.2.4-nightly.20261027.1", savedChannel: "latest" });
 
     return Effect.scoped(
@@ -1217,8 +1258,7 @@ describe("DesktopUpdates", () => {
 
         assert.equal((yield* updates.getState).channel, "latest");
         assert.deepEqual(harness.checkAllowedDowngrade, [false]);
-        // Semver ranks Stable 1.2.4 above this Nightly, but a Nightly built before the release's
-        // version bump can hold migrations 1.2.4 lacks. Crossing needs a guarded switch.
+        // Semver ranks Stable 1.2.4 above this Nightly, but it can hold migrations 1.2.4 lacks; crossing needs a guarded switch.
         harness.emit("update-available", { version: "1.2.4" });
         yield* flushCallbacks;
         assert.isNull((yield* updates.getState).availableVersion);
@@ -1227,7 +1267,6 @@ describe("DesktopUpdates", () => {
   });
 
   it.effect("keeps a saved Nightly track across a restart without crossing on its own", () => {
-    // A Stable build whose switch to Nightly was refused before the app quit; its floor is gone.
     const harness = makeHarness({ savedChannel: "nightly" });
 
     return Effect.scoped(
@@ -1263,7 +1302,6 @@ describe("DesktopUpdates", () => {
         assert.isTrue(state.canRetry);
         assert.deepEqual(state.trackMismatch, { buildChannel: "latest" });
 
-        // A later failure has its own reason, so the mismatch must not stay attached to it.
         const failed = yield* nextPublishedState(() =>
           harness.emit("error", new Error("background updater failure")),
         );
@@ -1444,7 +1482,6 @@ describe("DesktopUpdates under a managed policy", () => {
 
   it.effect("updates from the administrator's feed", () => {
     const harness = makeHarness({
-      // Any user can set the mock flag; it must not redirect a managed feed.
       env: { T3CODE_DESKTOP_MOCK_UPDATES: "true" },
       policy: managed({ feedUrl: "https://updates.example.com/t3code" }),
     });
@@ -1518,7 +1555,6 @@ describe("DesktopUpdates under a managed policy", () => {
   it.effect("holds a nightly install until its user switches to stable", () => {
     const harness = makeHarness({
       appVersion: "1.2.3-nightly.20261028.1",
-      // A managed app ignores the mock feed, so give it a real one.
       policy: managed({ allowNightly: false, feedUrl: "https://updates.example.com/t3code" }),
     });
 

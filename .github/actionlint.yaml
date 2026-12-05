@@ -1,0 +1,4 @@
+self-hosted-runner:
+  labels:
+    - macos-26
+    - windows-11-arm

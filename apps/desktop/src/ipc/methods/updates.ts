@@ -34,6 +34,36 @@ export const setUpdateChannel = DesktopIpc.makeIpcMethod({
   }),
 });
 
+export const requestUpdateConfirmation = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.UPDATE_REQUEST_CONFIRMATION_CHANNEL,
+  payload: Schema.Void,
+  result: DesktopUpdateStateSchema,
+  handler: Effect.fn("desktop.ipc.updates.requestConfirmation")(function* () {
+    const updates = yield* DesktopUpdates.DesktopUpdates;
+    return yield* updates.requestConfirmation;
+  }),
+});
+
+export const cancelUpdateConfirmation = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.UPDATE_CANCEL_CONFIRMATION_CHANNEL,
+  payload: Schema.Void,
+  result: DesktopUpdateStateSchema,
+  handler: Effect.fn("desktop.ipc.updates.cancelConfirmation")(function* () {
+    const updates = yield* DesktopUpdates.DesktopUpdates;
+    return yield* updates.cancelConfirmation;
+  }),
+});
+
+export const dismissUpdate = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.UPDATE_DISMISS_CHANNEL,
+  payload: Schema.Void,
+  result: DesktopUpdateStateSchema,
+  handler: Effect.fn("desktop.ipc.updates.dismiss")(function* () {
+    const updates = yield* DesktopUpdates.DesktopUpdates;
+    return yield* updates.dismiss;
+  }),
+});
+
 export const downloadUpdate = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.UPDATE_DOWNLOAD_CHANNEL,
   payload: Schema.Void,
@@ -46,7 +76,6 @@ export const downloadUpdate = DesktopIpc.makeIpcMethod({
 
 export const installUpdate = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.UPDATE_INSTALL_CHANNEL,
-  /** A version installs only that downloaded build, never one that replaced it. */
   payload: Schema.UndefinedOr(Schema.String),
   result: DesktopUpdateActionResultSchema,
   handler: Effect.fn("desktop.ipc.updates.install")(function* (expectedVersion) {

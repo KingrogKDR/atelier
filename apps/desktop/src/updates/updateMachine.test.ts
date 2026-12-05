@@ -8,6 +8,9 @@ import {
   reduceDesktopUpdateStateOnDownloadFailure,
   reduceDesktopUpdateStateOnInstallFailure,
   reduceDesktopUpdateStateOnNoUpdate,
+  reduceDesktopUpdateStateOnUpdateDismissed,
+  reduceDesktopUpdateStateOnUpdateConfirmationCancelled,
+  reduceDesktopUpdateStateOnUpdateConfirmationRequested,
 } from "./updateMachine.ts";
 
 const runtimeInfo = {
@@ -112,5 +115,42 @@ describe("updateMachine", () => {
     expect(state.omittedReleaseCount).toBe(0);
     expect(state.message).toBeNull();
     expect(state.errorContext).toBeNull();
+  });
+
+  describe("confirmation", () => {
+    const available = {
+      ...createInitialDesktopUpdateState("1.0.0", runtimeInfo, "latest"),
+      enabled: true,
+      status: "available" as const,
+      availableVersion: "1.1.0",
+    };
+
+    it("moves between available and confirming and ignores every other status", () => {
+      const confirming = reduceDesktopUpdateStateOnUpdateConfirmationRequested(available);
+      expect(confirming.status).toBe("confirming");
+      expect(confirming.availableVersion).toBe("1.1.0");
+      expect(reduceDesktopUpdateStateOnUpdateConfirmationCancelled(confirming).status).toBe(
+        "available",
+      );
+
+      const downloading = { ...available, status: "downloading" as const };
+      expect(reduceDesktopUpdateStateOnUpdateConfirmationRequested(downloading)).toBe(downloading);
+      expect(reduceDesktopUpdateStateOnUpdateConfirmationCancelled(available)).toBe(available);
+    });
+
+    it("hides an available update until the next check starts", () => {
+      const dismissed = reduceDesktopUpdateStateOnUpdateDismissed(available);
+      expect(dismissed.dismissed).toBe(true);
+      expect(dismissed.status).toBe("available");
+      expect(
+        reduceDesktopUpdateStateOnCheckStart(dismissed, "2026-03-04T00:00:00.000Z").dismissed,
+      ).toBeUndefined();
+      expect(
+        reduceDesktopUpdateStateOnUpdateConfirmationRequested(dismissed).dismissed,
+      ).toBeUndefined();
+
+      const idle = { ...available, status: "idle" as const };
+      expect(reduceDesktopUpdateStateOnUpdateDismissed(idle)).toBe(idle);
+    });
   });
 });

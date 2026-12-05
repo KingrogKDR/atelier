@@ -1,23 +1,8 @@
 #!/bin/sh
-# Installs the T3 Code CLI from a GitHub Release archive. Needs only sh, tar,
-# sha256sum or shasum, and curl or wget; no Node, npm, or compiler.
-#
-#   curl -fsSL https://t3.codes/install.sh | sh
-#
-# Environment:
-#   T3CODE_CHANNEL           release train to follow: stable, nightly, or preview
-#                            (default: stable; preview is a maintainers' test train)
-#   T3CODE_VERSION           exact version to install (overrides T3CODE_CHANNEL)
-#   T3CODE_HOME              T3 home directory (default: ~/.t3)
-#   T3CODE_INSTALL_BIN_DIR   where the `t3` command goes (default: ~/.local/bin)
-#   T3CODE_RELEASE_BASE_URL  mirror for releases/download (default: GitHub)
-#
-# The archive is unpacked into $T3CODE_HOME/runtime/versions/<version>, the
-# same layout `t3 service install` uses, so the service reuses this download
-# instead of fetching the release again.
+# Usage: curl -fsSL https://t3.codes/install.sh | sh  (env: T3CODE_CHANNEL, T3CODE_VERSION, T3CODE_HOME, T3CODE_INSTALL_BIN_DIR, T3CODE_RELEASE_BASE_URL)
 set -eu
 
-repo="pingdotgg/t3code"
+repo="KingrogKDR/atelier"
 base_url="${T3CODE_RELEASE_BASE_URL:-https://github.com/${repo}/releases/download}"
 t3_home="${T3CODE_HOME:-$HOME/.t3}"
 case "$t3_home" in
@@ -63,8 +48,7 @@ if "$interactive"; then
 fi
 step "Finding your release..."
 
-# Sleeps 1, 2, then 4 s before retrying a 408, 429, 5xx, or network error. Not curl
-# --retry: older curl waits out any Retry-After, however long.
+# Sleeps 1, 2, then 4 s before retrying a 408, 429, 5xx, or network error. Not curl --retry: older curl waits out any Retry-After, however long.
 backoff() {
   case "$1" in 408 | 429) ;; 4??) return 1 ;; esac
   [ "$2" -lt 4 ] && sleep "$((1 << ($2 - 1)))"
@@ -192,8 +176,7 @@ if [ -z "$version" ]; then
   esac
   tmp_index="$(mktemp)"
   if [ "$channel" = stable ]; then
-    # release.yml marks only plain stable releases latest. This is a github.com
-    # page, so it is not cut off by a page of newer nightlies or the API quota.
+    # release.yml marks only plain stable releases latest. This is a github.com page, so it is not cut off by a page of newer nightlies or the API quota.
     fetch "https://github.com/${repo}/releases/latest" "$tmp_index" application/json
     version="$(sed -n "s/.*\"tag_name\": *\"${tag_pattern}\".*/\1/p" "$tmp_index" | head -n 1)"
   else
@@ -269,8 +252,7 @@ fi
 
 step "Setting up the t3 command..."
 mkdir -p "$bin_dir"
-# Exec by absolute path: through a symlink, argv0 is the link, and the Cursor SDK looks for its
-# helpers beside it. t3 update and t3 install write the same script.
+# Exec by absolute path: through a symlink, argv0 is the link, and the Cursor SDK looks for its helpers beside it. t3 update and t3 install write the same script.
 nl='
 '
 launcher_head="#!/bin/sh${nl}exec '"
@@ -293,8 +275,6 @@ script_t3() {
   return 0
 }
 # Replace only this home's own t3 launchers: into its versions, or the desktop app's launcher.
-# Anything else (a user's script, a copied binary) belongs to someone else.
-# Exactly <versions>/<version>/t3 ($1 under $2), never another program inside a version.
 version_t3() {
   case "$1" in "$2"/*) ;; *) return 1 ;; esac
   case "${1#"$2"/}" in */*/*) return 1 ;; */t3) return 0 ;; *) return 1 ;; esac
@@ -337,8 +317,7 @@ chmod 755 "$launcher_tmp"
 if "$slot_empty"; then
   ln "$launcher_tmp" "${bin_dir}/t3" || fail "could not write ${bin_dir}/t3; something else was created there."
 else
-  # Known race, accepted: a file written here after the ownership check above is overwritten.
-  # mv replaces a legacy symlink rather than writing through it.
+  # Known race, accepted: a file written here after the ownership check above is overwritten. mv replaces a legacy symlink rather than writing through it.
   mv -f "$launcher_tmp" "${bin_dir}/t3"
 fi
 rm -f "$launcher_tmp"
@@ -349,16 +328,14 @@ launchers="${t3_home}/runtime/launchers"
 grep -qxF "$launcher" "$launchers" 2>/dev/null || printf '%s\n' "$launcher" >> "$launchers"
 if "$interactive"; then printf '\r\033[2K' >&2; fi
 printf '  %sInstalled T3 Code %s%s\n\n' "$green" "$version" "$reset" >&2
-# The folder a shell reads its startup file from: $1 when set and safe to paste, else $2 when
-# unset. A set but unsafe folder prints nothing, since the default would never be read.
+# The folder a shell reads its startup file from: $1 when set and safe to paste, else $2 when unset.
 read_from() {
   case "$1" in
     "") printf '%s' "$2" ;;
     /*) case "$1" in *[!A-Za-z0-9_./-]*) ;; *) printf '%s' "$1" ;; esac ;;
   esac
 }
-# A command to paste for zsh, Linux bash, or fish, like `t3 install` prints. macOS bash reads only
-# one of several startup files, so no single file is safe to change there.
+# A command to paste for zsh, Linux bash, or fish, like `t3 install` prints. macOS bash reads only one of several startup files, so no single file is safe to change there.
 path_command=
 path_rest="$bin_dir"
 path_prefix=
@@ -381,8 +358,7 @@ if [ -n "$path_rest" ]; then
       [ -z "$config_dir" ] || path_command="mkdir -p ${fish_dir} && printf '\\n%s\\n' 'fish_add_path --append --path ${path_prefix}${path_rest}' >> ${fish_dir}/config.fish" ;;
   esac
 fi
-# A t3 earlier on PATH runs instead; the PATH command adds this folder last.
-# A PATH entry with a trailing slash gives `dir//t3`.
+# A t3 earlier on PATH runs instead; the PATH command adds this folder last. A PATH entry with a trailing slash gives `dir//t3`.
 first_t3="$(command -v t3 2>/dev/null | tr -s / || true)"
 case "$first_t3" in "" | "${bin_dir}/t3") first_t3= ;; esac
 if [ -n "$first_t3" ]; then

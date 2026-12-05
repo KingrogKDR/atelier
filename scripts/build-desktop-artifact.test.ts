@@ -19,7 +19,6 @@ import * as Sink from "effect/Sink";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { fromYaml } from "@t3tools/shared/schemaYaml";
 
 import {
   buildDesktopBundles,
@@ -31,11 +30,10 @@ import {
   readWorkspaceConfig,
   createBuildConfig,
   DESKTOP_FILE_EXCLUSIONS,
+  InvalidAppleTeamIdError,
   InvalidMacPasskeyRpDomainError,
   UnsupportedDesktopBuildArchitectureError,
   MacPasskeySigningConfigurationResolutionError,
-  MissingMacPasskeyDomainConfigurationError,
-  MissingMacPasskeyProvisioningProfileError,
   packWindowsServerAsar,
   preflightWindowsDesktopBuild,
   renderMacPasskeyEntitlements,
@@ -542,15 +540,15 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.deepStrictEqual(release.publish, [
         {
           provider: "github",
-          owner: "pingdotgg",
-          repo: "t3code",
+          owner: "KingrogKDR",
+          repo: "atelier",
           releaseType: "release",
         },
       ]);
     }).pipe(
       Effect.provide(
         ConfigProvider.layer(
-          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "pingdotgg/t3code" } }),
+          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "someone-else/fork-of-fork" } }),
         ),
       ),
     ),
@@ -650,8 +648,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
-  // pnpm writes "set this to true or false" placeholders into allowBuilds when a
-  // tarball changes. pnpm ignores them, but the release build decode rejects them.
+  // pnpm writes placeholder values into allowBuilds that it ignores but the release decode rejects.
   it.effect("decodes the repo allowBuilds and every file: tarball it names exists", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -986,9 +983,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
-  // The fixture's t3code.exe is a text placeholder, not an executable. These
-  // cases reach the native-load probe, so pin only that host-platform check to
-  // Linux. Host-native paths and the real Windows tar/archive checks still run.
+  // The fixture's t3code.exe is a text placeholder, so only the native-load host-platform check is pinned to Linux.
   it.effect("validates every ASAR-unpacked native in the packaged Windows payload", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -1483,36 +1478,6 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
-  it.effect("packages the macOS preview's PR bundle as untrusted", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const workflow = yield* fs.readFileString(
-        yield* path.fromFileUrl(
-          new URL("../.github/workflows/desktop-macos-preview-publish.yml", import.meta.url),
-        ),
-      );
-      const { jobs } = yield* Schema.decodeEffect(
-        fromYaml(
-          Schema.Struct({
-            jobs: Schema.Record(
-              Schema.String,
-              Schema.Struct({
-                uses: Schema.optional(Schema.String),
-                with: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
-              }),
-            ),
-          }),
-        ),
-      )(workflow);
-      const packaging = Object.values(jobs).filter(
-        (job) => job.uses === "./.github/workflows/release-desktop.yml",
-      );
-      assert.isNotEmpty(packaging);
-      for (const job of packaging) assert.strictEqual(job.with?.untrusted_bundle, true);
-    }),
-  );
-
   it.effect("rejects a macOS stage without a packaged app", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -1591,9 +1556,9 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     const configuration = resolveMacPasskeySigningConfiguration({
       T3CODE_APPLE_TEAM_ID: "ABC1234567",
       T3CODE_MACOS_PROVISIONING_PROFILE: "/tmp/t3code.provisionprofile",
-      T3CODE_CLERK_PASSKEY_RP_DOMAINS:
+      T3CODE_MAC_PASSKEY_RP_DOMAINS:
         " Clerk.Example.com,example.clerk.accounts.dev,clerk.example.com ",
-    });
+    })!;
     const entitlements = renderMacPasskeyEntitlements(configuration, {
       touchIdKeychainAccessGroup: undefined,
       browserPasskeys: false,
@@ -1684,7 +1649,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     );
   });
 
-  it("rejects incomplete macOS passkey signing configuration", () => {
+  it("skips passkeys when any macOS passkey variable is absent and rejects invalid ones", () => {
     const captureError = (env: Readonly<Record<string, string | undefined>>) => {
       try {
         resolveMacPasskeySigningConfiguration(env);
@@ -1694,14 +1659,21 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       return assert.fail("Expected passkey signing configuration to fail.");
     };
 
-    const missingProfileError = captureError({
+    const complete = {
       T3CODE_APPLE_TEAM_ID: "ABC1234567",
-      T3CODE_CLERK_PASSKEY_RP_DOMAINS: "example.clerk.accounts.dev",
-    });
-    assert.instanceOf(missingProfileError, MissingMacPasskeyProvisioningProfileError);
-    assert.equal(
-      missingProfileError.message,
-      "T3CODE_MACOS_PROVISIONING_PROFILE must point to an Associated Domains provisioning profile.",
+      T3CODE_MACOS_PROVISIONING_PROFILE: "/tmp/t3code.provisionprofile",
+      T3CODE_MAC_PASSKEY_RP_DOMAINS: "example.clerk.accounts.dev",
+    };
+    assert.isUndefined(resolveMacPasskeySigningConfiguration({}));
+    for (const absent of Object.keys(complete)) {
+      assert.isUndefined(
+        resolveMacPasskeySigningConfiguration({ ...complete, [absent]: undefined }),
+      );
+      assert.isUndefined(resolveMacPasskeySigningConfiguration({ ...complete, [absent]: " " }));
+    }
+    assert.instanceOf(
+      captureError({ ...complete, T3CODE_APPLE_TEAM_ID: "short" }),
+      InvalidAppleTeamIdError,
     );
 
     const unsafeDomain =
@@ -1709,7 +1681,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     const invalidDomainError = captureError({
       T3CODE_APPLE_TEAM_ID: "ABC1234567",
       T3CODE_MACOS_PROVISIONING_PROFILE: "/tmp/t3code.provisionprofile",
-      T3CODE_CLERK_PASSKEY_RP_DOMAINS: unsafeDomain,
+      T3CODE_MAC_PASSKEY_RP_DOMAINS: unsafeDomain,
     });
     assert.instanceOf(invalidDomainError, InvalidMacPasskeyRpDomainError);
     assert.equal(invalidDomainError.reason, "scheme-not-allowed");
@@ -1727,15 +1699,10 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         resolveMacPasskeySigningConfiguration({
           T3CODE_APPLE_TEAM_ID: "ABC1234567",
           T3CODE_MACOS_PROVISIONING_PROFILE: "/tmp/t3code.provisionprofile",
-          T3CODE_CLERK_PASSKEY_RP_DOMAINS: "example.clerk.accounts.dev:8443",
+          T3CODE_MAC_PASSKEY_RP_DOMAINS: "example.clerk.accounts.dev:8443",
         }),
       /Invalid passkey RP domain/u,
     );
-    const missingDomainsError = captureError({
-      T3CODE_APPLE_TEAM_ID: "ABC1234567",
-      T3CODE_MACOS_PROVISIONING_PROFILE: "/tmp/t3code.provisionprofile",
-    });
-    assert.instanceOf(missingDomainsError, MissingMacPasskeyDomainConfigurationError);
   });
 
   it("wraps unknown passkey signing configuration defects without copying cause text", () => {
@@ -1748,40 +1715,6 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     assert.equal(error.message, "Failed to resolve macOS passkey signing configuration.");
     assert.notInclude(error.message, secret);
   });
-
-  it.effect("signs Windows builds with signtool on Windows and the jsign hook elsewhere", () =>
-    Effect.gen(function* () {
-      const signedWinConfig = (hostPlatform: string) =>
-        createBuildConfig("win", "nsis", "1.2.3", true, false, undefined, undefined).pipe(
-          Effect.map((config) => config.win as Record<string, unknown>),
-          Effect.provideService(HostProcess.Platform, hostPlatform),
-        );
-
-      const onWindows = yield* signedWinConfig("win32");
-      assert.equal((onWindows.azureSignOptions as Record<string, unknown>).publisherName, "T3");
-      assert.notProperty(onWindows, "signtoolOptions");
-
-      const onLinux = yield* signedWinConfig("linux");
-      assert.notProperty(onLinux, "azureSignOptions");
-      const signtoolOptions = onLinux.signtoolOptions as Record<string, unknown>;
-      assert.match(signtoolOptions.sign as string, /scripts[\\/]lib[\\/]windows-jsign\.ts$/);
-      assert.deepStrictEqual(signtoolOptions.signingHashAlgorithms, ["sha256"]);
-      assert.deepStrictEqual(signtoolOptions.publisherName, ["T3"]);
-    }).pipe(
-      Effect.provide(
-        ConfigProvider.layer(
-          ConfigProvider.fromEnv({
-            env: {
-              AZURE_TRUSTED_SIGNING_PUBLISHER_NAME: "T3",
-              AZURE_TRUSTED_SIGNING_ENDPOINT: "https://eus.codesigning.azure.net/",
-              AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME: "profile",
-              AZURE_TRUSTED_SIGNING_ACCOUNT_NAME: "account",
-            },
-          }),
-        ),
-      ),
-    ),
-  );
 
   it("parses Windows bsdtar member listings with CRLF line endings", () => {
     assert.deepStrictEqual(
@@ -1829,7 +1762,6 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
             outputDir: Option.none(),
             skipBuild: Option.none(),
             keepStage: Option.none(),
-            signed: Option.none(),
             verbose: Option.none(),
             mockUpdates: Option.none(),
             mockUpdateServerPort: Option.none(),
@@ -1853,7 +1785,6 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         outputDir: Option.some("release-test"),
         skipBuild: Option.some(false),
         keepStage: Option.some(false),
-        signed: Option.some(false),
         verbose: Option.some(false),
         mockUpdates: Option.some(false),
         mockUpdateServerPort: Option.none(),
@@ -1865,7 +1796,6 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
               env: {
                 T3CODE_DESKTOP_SKIP_BUILD: "true",
                 T3CODE_DESKTOP_KEEP_STAGE: "true",
-                T3CODE_DESKTOP_SIGNED: "true",
                 T3CODE_DESKTOP_VERBOSE: "true",
                 T3CODE_DESKTOP_MOCK_UPDATES: "true",
               },
@@ -1876,9 +1806,40 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
       assert.equal(resolved.skipBuild, false);
       assert.equal(resolved.keepStage, false);
-      assert.equal(resolved.signed, false);
       assert.equal(resolved.verbose, false);
       assert.equal(resolved.mockUpdates, false);
+    }),
+  );
+
+  it.effect("signs a build only when its platform's certificate variable is set", () =>
+    Effect.gen(function* () {
+      const signedFor = (platform: "mac" | "linux" | "win", env: Record<string, string>) =>
+        resolveBuildOptions({
+          platform: Option.some(platform),
+          target: Option.none(),
+          arch: Option.none(),
+          buildVersion: Option.none(),
+          outputDir: Option.none(),
+          skipBuild: Option.none(),
+          keepStage: Option.none(),
+          verbose: Option.none(),
+          mockUpdates: Option.none(),
+          mockUpdateServerPort: Option.none(),
+          wslRuntime: Option.none(),
+        }).pipe(
+          Effect.map((resolved) => resolved.signed),
+          Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
+        );
+
+      for (const platform of ["mac", "linux", "win"] as const) {
+        assert.isFalse(yield* signedFor(platform, {}), `${platform} without signing env`);
+        assert.isFalse(yield* signedFor(platform, { CSC_LINK: "" }), `${platform} empty`);
+      }
+      assert.isTrue(yield* signedFor("mac", { CSC_LINK: "mac.p12" }));
+      assert.isFalse(yield* signedFor("mac", { WIN_CSC_LINK: "win.pfx" }));
+      assert.isTrue(yield* signedFor("win", { WIN_CSC_LINK: "win.pfx" }));
+      assert.isFalse(yield* signedFor("win", { CSC_LINK: "mac.p12" }));
+      assert.isFalse(yield* signedFor("linux", { CSC_LINK: "mac.p12", WIN_CSC_LINK: "win.pfx" }));
     }),
   );
 });

@@ -10,7 +10,7 @@ const semver = NodeModule.createRequire(
   NodeModule.createRequire(import.meta.url).resolve("electron-updater"),
 )("semver") as { parse: (version: string) => ProviderArgs[1]["currentVersion"] };
 
-const REPO = "/pingdotgg/t3code";
+const REPO = "/KingrogKDR/atelier";
 const nightly = (build: number) => `v0.1.10-nightly.20261112.${build}`;
 
 const atomFeed = (tags: ReadonlyArray<string>) =>
@@ -21,10 +21,6 @@ const atomFeed = (tags: ReadonlyArray<string>) =>
     )
     .join("")}</feed>`;
 
-/**
- * The release a nightly install on 4580 is offered when GitHub serves this feed, this `update-feed`
- * pointer, and this newest nightly from the REST API scan.
- */
 const offeredRelease = async (
   feedTags: ReadonlyArray<string>,
   pointerTag: string | undefined,
@@ -44,7 +40,7 @@ const offeredRelease = async (
     return JSON.stringify(listedTag ? [{ tag_name: listedTag, body: "API notes" }] : []);
   };
   const provider = new GitHubProvider(
-    { provider: "github", owner: "pingdotgg", repo: "t3code" },
+    { provider: "github", owner: "KingrogKDR", repo: "atelier" },
     // Only the four fields the provider reads; a real AppUpdater needs Electron.
     {
       allowPrerelease: true,

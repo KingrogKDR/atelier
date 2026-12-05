@@ -253,7 +253,7 @@ describe("accepted server update recovery", () => {
       const method = "method" in scenario ? scenario.method : "boot-service";
       const trackMismatch = new ServerSelfUpdateError({
         reason:
-          "This Stable build can't update from the Nightly track on its own. Switch the update track back to Stable, or use Review beside Update track to retry the switch to Nightly.",
+          "This Stable build can't update from the Nightly track on its own. Install the latest Nightly build from the releases page.",
         trackMismatch: { buildChannel: "latest", savedChannel: "nightly" },
       });
       const observing = yield* Deferred.make<void>();
@@ -703,8 +703,7 @@ describe("server state projection", () => {
             loadedCatalogDigest: "d1",
           });
 
-          // A reply for a newer catalog can land before the config names its digest. It is
-          // kept, and applies when the config does.
+          // A reply for a newer catalog can land before the config names its digest; it applies when the config does.
           const newer = { instanceId, digest: "d2", slashCommands: [{ name: "new" }], skills: [] };
           yield* Queue.offer(catalogs, [
             newer,
@@ -1527,8 +1526,7 @@ describe("launcher update resume", () => {
   const ACCEPTING = ready("2026-08-01T00:00:00.000Z", "0.0.30");
   const REPLACEMENT = ready("2026-08-01T00:05:00.000Z", "0.0.31");
 
-  // Lifecycle subscriptions opened before the update is acknowledged reach the accepting
-  // process; later ones reach whatever the host has become.
+  // Lifecycle subscriptions opened before the update is acknowledged reach the accepting process; later ones reach the new host.
   const launchUpdate = Effect.fn("ServerUpdateTest.launchUpdate")(function* (host: {
     readonly accepting: Stream.Stream<ServerLifecycleStreamEvent>;
     readonly resumed: Stream.Stream<ServerLifecycleStreamEvent>;

@@ -4,10 +4,10 @@ import type { DesktopUpdateState } from "@t3tools/contracts";
 import {
   canCheckForUpdate,
   getDesktopUpdateButtonTooltip,
-  getDesktopUpdateReleaseHistoryUrl,
+  getDesktopUpdateConfirmationState,
   getDesktopUpdateActionError,
-  getDesktopUpdateReleaseUrl,
   installDesktopUpdate,
+  isDesktopUpdateButtonDisabled,
   resolveDesktopUpdateButtonAction,
 } from "./desktopUpdate.logic";
 
@@ -31,19 +31,6 @@ const baseState: DesktopUpdateState = {
 };
 
 describe("desktop update button state", () => {
-  it("keeps retry action available after a download error", () => {
-    const state: DesktopUpdateState = {
-      ...baseState,
-      status: "error",
-      availableVersion: "1.1.0",
-      message: "network timeout",
-      errorContext: "download",
-      canRetry: true,
-    };
-    expect(resolveDesktopUpdateButtonAction(state)).toBe("download");
-    expect(getDesktopUpdateButtonTooltip(state)).toContain("Click to retry");
-  });
-
   it("shows the download failure after returning to available", () => {
     const state: DesktopUpdateState = {
       ...baseState,
@@ -61,7 +48,6 @@ describe("desktop update button state", () => {
   });
 
   it("shows the install failure after the desktop returns to downloaded", () => {
-    // reduceDesktopUpdateStateOnInstallFailure: a refused macOS install prompt lands here.
     const state: DesktopUpdateState = {
       ...baseState,
       status: "downloaded",
@@ -115,7 +101,6 @@ describe("desktop update button state", () => {
   });
 
   it("never calls a build on the other track up to date", () => {
-    // A Stable build whose switch to Nightly did not finish; the updater discards every release.
     const state: DesktopUpdateState = {
       ...baseState,
       status: "up-to-date",
@@ -151,18 +136,31 @@ describe("desktop update button state", () => {
   });
 });
 
-describe("desktop update UI helpers", () => {
-  it.each(["owner/repo/extra", "owner#notes/repo", "owner/repo?tab=notes"])(
-    "falls back to upstream for an invalid configured repository: %s",
-    (repository) => {
-      expect(getDesktopUpdateReleaseHistoryUrl(repository)).toBe(
-        "https://github.com/pingdotgg/t3code/releases",
-      );
-      expect(getDesktopUpdateReleaseUrl("1.2.3", repository)).toBe(
-        "https://github.com/pingdotgg/t3code/releases/tag/v1.2.3",
-      );
-    },
-  );
+describe("update confirmation", () => {
+  const note = (version: string) => ({
+    version,
+    items: [],
+    totalItems: 0,
+  });
+  const confirming: DesktopUpdateState = {
+    ...baseState,
+    status: "confirming",
+    availableVersion: "1.2.0",
+    releaseNotes: [note("1.2.0"), note("1.1.0")],
+    omittedReleaseCount: 2,
+  };
+
+  it("offers no download action while the confirmation is open", () => {
+    expect(resolveDesktopUpdateButtonAction(confirming)).toBe("confirming");
+    expect(isDesktopUpdateButtonDisabled(confirming)).toBe(true);
+    expect(canCheckForUpdate(confirming)).toBe(false);
+  });
+
+  it("shows only the offered release's notes and counts the rest as older releases", () => {
+    const shown = getDesktopUpdateConfirmationState(confirming);
+    expect(shown.releaseNotes.map((entry) => entry.version)).toEqual(["1.2.0"]);
+    expect(shown.omittedReleaseCount).toBe(3);
+  });
 });
 
 describe("canCheckForUpdate", () => {

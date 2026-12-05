@@ -27,6 +27,7 @@ function desktopUpdateProgressStage(
   switch (state.status) {
     case "checking":
     case "available":
+    case "confirming":
     case "downloading":
       return "downloading";
     case "downloaded":
@@ -46,7 +47,6 @@ export class DesktopAppUpdate extends Context.Service<
       ) => Effect.Effect<void, ServerSelfUpdateError>,
       trackSwitch?: DesktopTelemetryReceiver.DesktopTrackSwitch,
     ) => Effect.Effect<ServerSelfUpdateResult, ServerSelfUpdateError>;
-    /** Success stops the server; returns only on installation failure or timeout. */
     readonly commit: (
       requestId: string,
       onHandoffAccepted?: () => Effect.Effect<void>,

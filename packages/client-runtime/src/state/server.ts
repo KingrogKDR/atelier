@@ -90,7 +90,6 @@ export type ServerUpdateState =
       readonly stage: ServerUpdateStage;
       readonly fromVersion: string;
       readonly targetVersion: string;
-      /** The service launcher's id for an accepted update, used to find its outcome later. */
       readonly updateId?: string;
     }
   | {
@@ -99,7 +98,6 @@ export type ServerUpdateState =
       readonly fromVersion: string;
       readonly targetVersion: string;
       readonly message: string;
-      /** `message` as marked text, so it follows the UI language; absent for plain error text. */
       readonly i18nMessage?: MarkedText;
     };
 
@@ -195,8 +193,7 @@ export class ServerUpdateTerminalError extends Schema.TaggedError<ServerUpdateTe
   }
 }
 
-// Covers the service launcher's 30-minute trial deadline (PREPARED_TIMEOUT_MS)
-// and a final restart of the previous version when the trial rolls back.
+// Covers the service launcher's 30-minute trial deadline (PREPARED_TIMEOUT_MS) and a final restart of the previous version on rollback.
 const SERVER_UPDATE_RESUME_TIMEOUT = Duration.minutes(32);
 // A live host replays its ready on subscribe within a round trip; past this, update without a baseline.
 const SERVER_UPDATE_ACCEPTING_READY_TIMEOUT = Duration.seconds(5);
@@ -210,11 +207,7 @@ export function matchesServerUpdateReadyEvent(
     : event.payload.updateOutcome?.id === result.updateId;
 }
 
-/**
- * `acceptedAt` is the `ready.at` of the process that accepted the update. A launcher host
- * that comes back as any other process ends the wait, so validation can reject a missing
- * or foreign outcome instead of timing out.
- */
+// `acceptedAt` is the accepting process's `ready.at`; a launcher host returning as any other process ends the wait so validation can reject a foreign outcome.
 export function matchesServerUpdateResumeEvent(
   result: ServerSelfUpdateResult,
   event: ServerLifecycleStreamReadyEvent,
@@ -252,13 +245,7 @@ export function validateServerUpdateReadyEvent(
   );
 }
 
-/**
- * The sleep before each nudge is the pacer: a connection that fails instantly
- * re-enters backoff immediately and would otherwise spin a tight retry loop.
- *
- * Callers fork this as a child of the update command so it is interrupted as
- * soon as the update settles, whether it succeeds, fails, or times out.
- */
+// The sleep before each nudge paces retries: a connection that fails instantly would otherwise spin a tight loop.
 export function nudgeReconnectDuringUpdateRestart(input: {
   readonly stateChanges: Stream.Stream<
     {
@@ -388,7 +375,6 @@ function serverUpdateFailureMessage(error: unknown, resolve: MFunctionType = mFa
     : resolve(msg("Server update failed."));
 }
 
-/** The failed state's `message` and, when the text is ours, its marked text. */
 export function serverUpdateFailure(error: unknown): {
   readonly message: string;
   readonly i18nMessage?: MarkedText;
@@ -400,20 +386,18 @@ export function serverUpdateFailure(error: unknown): {
     : { message: serverUpdateFailureMessage(error), i18nMessage };
 }
 
-/** Marked text for a desktop app whose build track differs from its saved update track. */
 export function desktopTrackMismatchText(mismatch: {
   readonly buildChannel: DesktopUpdateChannel;
   readonly savedChannel: DesktopUpdateChannel;
 }): string {
   return msg(
-    "This {build, select, nightly {Nightly} other {Stable}} build can't update from the {saved, select, nightly {Nightly} other {Stable}} track on its own. Switch the update track back to {build, select, nightly {Nightly} other {Stable}}, or use Review beside Update track to retry the switch to {saved, select, nightly {Nightly} other {Stable}}.",
+    "This {build, select, nightly {Nightly} other {Stable}} build can't update from the {saved, select, nightly {Nightly} other {Stable}} track on its own. Install the latest {saved, select, nightly {Nightly} other {Stable}} build from the releases page.",
     { build: mismatch.buildChannel, saved: mismatch.savedChannel },
   );
 }
 
 const isServerSelfUpdateError = Schema.is(ServerSelfUpdateError);
 
-/** Gives a host's track mismatch marked text; older hosts send only the English `reason`. */
 export function localizeServerSelfUpdateError<E>(error: E): E {
   if (!isServerSelfUpdateError(error) || error.trackMismatch === undefined) return error;
   return withI18nMessage(
@@ -494,7 +478,6 @@ export interface ServerConfigSubscriptionOptions {
 
 type ServerProviderEntry = ServerConfig["providers"][number];
 
-/** Machine slash commands and skills a cwd snapshot reply carried, with the digest they belong to. */
 export interface FetchedMachineCatalog {
   readonly instanceId: ProviderInstanceId;
   readonly digest: string;
@@ -509,8 +492,7 @@ function withFetchedMachineCatalogs(
   let changed = false;
   const providers = projection.config.providers.map((provider) => {
     const catalog = catalogs.find((entry) => entry.instanceId === provider.instanceId);
-    // Only the lists of the live catalog apply. A reply for an older one is dropped, and a
-    // reply that lands before the config names its digest applies when the config does.
+    // Only the live catalog's lists apply; a reply for an older one is dropped, and one that lands before the config's digest applies with it.
     if (
       catalog === undefined ||
       catalog.digest !== provider.catalogDigest ||
@@ -598,8 +580,7 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
     const persist = Effect.fn("EnvironmentServerConfigState.persist")(function* (
       config: ServerConfig,
     ) {
-      // A cached stall would read as a fresh freeze on the next launch, and
-      // serverTime changes every connect, which would rewrite the cache each time.
+      // A cached stall would read as a fresh freeze next launch, and serverTime changes every connect.
       const {
         environmentThemes: _themes,
         usageLimitSources: _sources,
@@ -841,7 +822,6 @@ function serverWelcomeStateChanges(environmentId: EnvironmentId) {
   );
 }
 
-/** Whether an environment's server turned on a feature flag; unset flags and unloaded configs are off. */
 export function hasFeatureFlag(
   config: Pick<ServerConfig, "featureFlags"> | null | undefined,
   flag: keyof ServerFeatureFlags,
@@ -863,11 +843,6 @@ export function resolveServerConfigValue(
   return initialConfig ?? projection?.config ?? null;
 }
 
-/**
- * The provider-wide fields a workspace snapshot builds on. A live session, a sign-out, a
- * /usage-limits change, or a server rescan that changed the skills shows up here, so a snapshot
- * fetched before it no longer applies.
- */
 const snapshotBasis = (provider: ServerProviderEntry | undefined) =>
   provider && {
     enabled: provider.enabled,
@@ -889,11 +864,6 @@ interface FetchedWorkspaceSnapshot {
 
 const MAX_FETCHED_WORKSPACE_SNAPSHOTS = 32;
 
-/**
- * Servers with `providerWorkspaceSnapshotsOnDemand` leave per-cwd snapshots out of the config,
- * so the ones this client fetched are merged back in. Older servers send every snapshot and
- * their drops, so their config is used as is.
- */
 export function withFetchedWorkspaceSnapshots(
   config: ServerConfig,
   fetched: ReadonlyArray<FetchedWorkspaceSnapshot>,
@@ -1089,8 +1059,7 @@ export function createServerEnvironmentAtoms<R, E>(
         const desktopReconnected = yield* Deferred.make<void>();
         let accepting: { readonly session: RpcSession; readonly at: string } | undefined;
         let acceptedAt: string | undefined;
-        // The baseline only describes the accepting process if the request rides its session,
-        // so the session read here is the one the request is sent on.
+        // The baseline only describes the accepting process if the request rides its session.
         const acceptingSession = currentSession().pipe(
           Effect.tap((session) =>
             Effect.sync(() => {
@@ -1123,8 +1092,7 @@ export function createServerEnvironmentAtoms<R, E>(
               fromVersion,
               targetVersion,
             });
-            // Only launcher updates carry an updateId. Read before the request so a ready from
-            // after it can never pose as the accepting process.
+            // Only launcher updates carry an updateId; read before the request so a later ready cannot pose as the accepting process.
             if (currentConfig?.environment.capabilities.serverSelfUpdate === "boot-service") {
               accepting = yield* environmentRegistry
                 .followStream(
@@ -1223,9 +1191,7 @@ export function createServerEnvironmentAtoms<R, E>(
                     (selfUpdateMethod === "boot-service" || selfUpdateMethod === "respawn") &&
                     isLegacyUpdateHandoffLoss(exit.cause)
                   ) {
-                    // Older servers can tear down the transport before their
-                    // unary acknowledgement arrives. Treat only that transport
-                    // loss as a handoff, then prove it by waiting for target ready.
+                    // Older servers can tear down the transport before their unary acknowledgement; treat only that loss as a handoff and prove it by target ready.
                     return { targetVersion, method: selfUpdateMethod };
                   }
                   return yield* Effect.failCause(exit.cause);
@@ -1265,8 +1231,7 @@ export function createServerEnvironmentAtoms<R, E>(
           }).pipe(Effect.mapError(localizeServerSelfUpdateError)),
         );
 
-        // A track switch's desktop host already on its track's newest build only saved the
-        // track; nothing restarts.
+        // A track switch's desktop host already on its track's newest build only saved the track; nothing restarts.
         if (
           result.method === "desktop-app" &&
           result.desktopUpdateToken === undefined &&
@@ -1383,8 +1348,7 @@ export function createServerEnvironmentAtoms<R, E>(
   const usagePricesAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
       const overrides = get(settingsValueAtom(environmentId))?.usagePriceOverrides ?? {};
-      // Only changed prices should trigger another transcript scan. Settings
-      // snapshots can recreate the same mapping in a different property order.
+      // Only changed prices should trigger another transcript scan; settings snapshots can reorder the same mapping.
       return JSON.stringify(
         Object.keys(overrides)
           .sort()
@@ -1625,12 +1589,6 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:trace-diagnostics",
       tag: WS_METHODS.serverGetTraceDiagnostics,
     }),
-    npmRelease: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:server:npm-release",
-      tag: WS_METHODS.serverGetNpmRelease,
-      staleTimeMs: 60_000,
-      refreshIntervalMs: 5 * 60_000,
-    }),
     processDiagnostics: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:process-diagnostics",
       tag: WS_METHODS.serverGetProcessDiagnostics,
@@ -1686,10 +1644,7 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
     }),
-    // A cold transcript scan is measured in seconds, so keep the result around
-    // long enough that switching windows or re-rendering does not rescan. With
-    // nothing to show yet, the server's last scan answers first, then a plain
-    // read, then a read that waits for slow sources.
+    // A cold transcript scan takes seconds, so keep the result so window switches do not rescan; with nothing yet, the last scan answers first.
     usageSummary: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:usage-summary",
       tag: WS_METHODS.serverGetUsageSummary,
@@ -1739,8 +1694,7 @@ export function createServerEnvironmentAtoms<R, E>(
     searchAcpRegistry: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:acp-registry:search",
       tag: WS_METHODS.serverSearchAcpRegistry,
-      // Reopening Add provider reuses recent results. Submitting the same search asks the
-      // server again, which reuses a Registry index fetched in the last five minutes.
+      // Reopening Add provider reuses recent results; resubmitting asks the server, which reuses a Registry index fetched within five minutes.
       staleTimeMs: 5 * 60_000,
     }),
     configProjection,
@@ -1978,9 +1932,7 @@ export function createServerEnvironmentAtoms<R, E>(
       scheduler: configScheduler,
       concurrency: configConcurrency,
     }),
-    // Deliberately not on the config lane: run-now blocks until the run is
-    // dispatched, and a slow run must not stall settings/keybinding/provider
-    // mutations (or other scheduled-task edits) queued behind it.
+    // Not on the config lane: a slow run-now must not stall settings, keybinding, provider or task edits queued behind it.
     runScheduledTaskNow: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:run-now",
       tag: WS_METHODS.scheduledTasksRunNow,
@@ -2022,8 +1974,7 @@ export function createServerEnvironmentAtoms<R, E>(
       scheduler: workflowDefinitionScheduler,
       concurrency: workflowDefinitionConcurrency,
     }),
-    // Off the config lane: answering a card must not queue behind settings
-    // edits. One answer per card at a time.
+    // Off the config lane so answering a card never queues behind settings edits; one answer per card at a time.
     answerSecretRequest: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:secrets:answer-request",
       tag: WS_METHODS.secretsAnswerRequest,

@@ -12,9 +12,9 @@ import type { ServerUpdateOutcome, ServerUpdateTarget } from "../ServerUpdateAct
 import type { RestoredRetry, UpdateEverythingRun } from "./updateEverything.logic";
 import {
   retryFailedUpdateRunServers,
-  saveUpdateEverythingResult,
   setUpdateEverythingRun,
   startDesktopUpdateLaunchNotice,
+  waitForUpdateRestart,
 } from "./updateEverythingRun";
 
 function relaunchWhileRestarting(environmentId: EnvironmentId, updateId?: string) {
@@ -50,62 +50,30 @@ function relaunchWhileRestarting(environmentId: EnvironmentId, updateId?: string
   return startDesktopUpdateLaunchNotice();
 }
 
+function failedHost(id: string) {
+  const environmentId = EnvironmentId.make(id);
+  return {
+    environmentId,
+    label: id,
+    updatesProviders: false,
+    server: {
+      environmentId,
+      serverLabel: id,
+      selfUpdate: "boot-service" as const,
+      targetVersion: "9.9.9",
+    },
+    handedOffVersion: null,
+    startedAt: 0,
+    result: "failed" as const,
+    failure: "Connection lost",
+    providerFailure: null,
+  };
+}
+
 describe("startDesktopUpdateLaunchNotice", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
-  });
-
-  it("keeps a restored track switch out of the capsule's retry", async () => {
-    const environmentId = EnvironmentId.make("switching-machine");
-    const now = 1_800_000_000_000;
-    vi.useFakeTimers({ now });
-    const store = new Map<string, string>();
-    vi.stubGlobal("window", {
-      localStorage: {
-        getItem: (key: string) => store.get(key) ?? null,
-        setItem: (key: string, value: string) => store.set(key, value),
-        removeItem: (key: string) => store.delete(key),
-      },
-    });
-    setUpdateEverythingRun(() => ({
-      trackSwitch: true,
-      localVersion: "9.9.9",
-      phase: "installing",
-      restartAt: null,
-      machines: [
-        {
-          environmentId,
-          label: "Switching",
-          updatesProviders: false,
-          server: null,
-          handedOffVersion: "9.9.9",
-          startedAt: now,
-          result: null,
-          failure: null,
-          providerFailure: null,
-        },
-      ],
-    }));
-    saveUpdateEverythingResult({
-      localVersion: "9.9.9",
-      updatedServers: 0,
-      updatedProviders: 0,
-      failures: [],
-      restarting: [],
-    });
-    setUpdateEverythingRun(() => null);
-
-    const stop = startDesktopUpdateLaunchNotice();
-    let run: UpdateEverythingRun | null = null;
-    setUpdateEverythingRun((current) => (run = current));
-    try {
-      expect(run).toMatchObject({ trackSwitch: true, machines: [{ environmentId }] });
-    } finally {
-      await vi.advanceTimersByTimeAsync(32 * 60 * 1000);
-      stop();
-      setUpdateEverythingRun(() => null);
-    }
   });
 
   it("keeps a server that is still restarting from looking idle after the app relaunches", async () => {
@@ -264,6 +232,40 @@ describe("retryFailedUpdateRunServers", () => {
     ]);
   });
 
+  it("retries one failed host alone, leaving the others and this app's update as they are", () => {
+    using _config = vi
+      .spyOn(serverEnvironment, "configValueAtom")
+      .mockImplementation(() =>
+        Atom.make({ environment: { serverVersion: "9.9.8" } } as unknown as ServerConfig),
+      );
+    setUpdateEverythingRun(() => ({
+      localVersion: "9.9.9",
+      phase: "countdown",
+      restartAt: 5_000,
+      machines: [failedHost("ssh-a"), failedHost("ssh-b")],
+    }));
+    const update = vi.fn(
+      (_target: ServerUpdateTarget) => new Promise<ServerUpdateOutcome>(() => {}),
+    );
+
+    retryFailedUpdateRunServers(update, new Map(), EnvironmentId.make("ssh-b"));
+
+    let run: UpdateEverythingRun | null = null;
+    setUpdateEverythingRun((current) => {
+      run = current;
+      return null;
+    });
+    expect(update.mock.calls.map(([target]) => target.environmentId)).toEqual(["ssh-b"]);
+    expect(run).toMatchObject({
+      localVersion: "9.9.9",
+      phase: "countdown",
+      machines: [
+        { environmentId: "ssh-a", result: "failed", failure: "Connection lost" },
+        { environmentId: "ssh-b", result: null, failure: null },
+      ],
+    });
+  });
+
   it("retries a row restored after a relaunch with the target it is given", () => {
     const environmentId = EnvironmentId.make("restored");
     const currentId = EnvironmentId.make("restored-current");
@@ -339,11 +341,103 @@ describe("retryFailedUpdateRunServers", () => {
       return null;
     });
     expect(update.mock.calls.map(([called]) => called)).toEqual([target]);
-    // Downloading again, not "restarting" from the old handoff, and retryable if it fails again.
     expect((run as UpdateEverythingRun | null)?.machines).toMatchObject([
       { result: null, server: target, handedOffVersion: null },
       { result: "done", failure: null },
       { result: "failed", failure: "Not back after 32 minutes" },
     ]);
+  });
+});
+
+describe("waitForUpdateRestart", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    setUpdateEverythingRun(() => null);
+  });
+
+  it("restarts only after a host retried during the countdown has finished", async () => {
+    vi.useFakeTimers();
+    using _config = vi
+      .spyOn(serverEnvironment, "configValueAtom")
+      .mockImplementation(() =>
+        Atom.make({ environment: { serverVersion: "9.9.8" } } as unknown as ServerConfig),
+      );
+    setUpdateEverythingRun(() => ({
+      localVersion: "9.9.9",
+      phase: "servers",
+      restartAt: null,
+      machines: [failedHost("ssh-a")],
+    }));
+    let restart: boolean | null = null;
+    void waitForUpdateRestart(5_000).then((decision) => {
+      restart = decision;
+    });
+    const { promise: retry, resolve: finishRetry } = Promise.withResolvers<ServerUpdateOutcome>();
+
+    retryFailedUpdateRunServers(() => retry);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(restart).toBeNull();
+
+    finishRetry({ status: "failed", message: "Connection lost" });
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(restart).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(restart).toBe(true);
+  });
+
+  it("counts down afresh when a retry started during the countdown finishes early", async () => {
+    vi.useFakeTimers();
+    using _config = vi
+      .spyOn(serverEnvironment, "configValueAtom")
+      .mockImplementation(() =>
+        Atom.make({ environment: { serverVersion: "9.9.8" } } as unknown as ServerConfig),
+      );
+    setUpdateEverythingRun(() => ({
+      localVersion: "9.9.9",
+      phase: "servers",
+      restartAt: null,
+      machines: [failedHost("ssh-a")],
+    }));
+    let restart: boolean | null = null;
+    void waitForUpdateRestart(5_000).then((decision) => {
+      restart = decision;
+    });
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    retryFailedUpdateRunServers(async () => ({ status: "failed", message: "Connection lost" }));
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(restart).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(restart).toBe(true);
+  });
+
+  it("restarts and shows the host as outdated when its retry never settles", async () => {
+    vi.useFakeTimers();
+    using _config = vi
+      .spyOn(serverEnvironment, "configValueAtom")
+      .mockImplementation(() =>
+        Atom.make({ environment: { serverVersion: "9.9.8" } } as unknown as ServerConfig),
+      );
+    setUpdateEverythingRun(() => ({
+      localVersion: "9.9.9",
+      phase: "servers",
+      restartAt: null,
+      machines: [failedHost("ssh-a")],
+    }));
+    let restart: boolean | null = null;
+    void waitForUpdateRestart(5_000).then((decision) => {
+      restart = decision;
+    });
+
+    retryFailedUpdateRunServers(() => new Promise<ServerUpdateOutcome>(() => {}));
+    await vi.advanceTimersByTimeAsync(32 * 60 * 1000 + 5_000);
+
+    let run: UpdateEverythingRun | null = null;
+    setUpdateEverythingRun((current) => {
+      run = current;
+      return null;
+    });
+    expect(restart).toBe(true);
+    expect(run).toMatchObject({ machines: [{ environmentId: "ssh-a", result: "failed" }] });
   });
 });

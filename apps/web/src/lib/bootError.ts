@@ -10,11 +10,11 @@ const COPY_BLOCKED = "Copy was blocked. The text is selected so you can copy it 
 const UPDATE_DOWNLOAD_FAILED = "The update download failed. Try Download update again.";
 const UPDATE_INSTALL_FAILED = "The update install failed. Try Restart to update again.";
 
-/** The update button only appears when the desktop updater has a newer build to offer. */
 export function updateActionFor(state: DesktopUpdateState | null | undefined) {
   switch (state?.status) {
     case "available":
       return { kind: "download" } as const;
+    case "confirming":
     case "downloading":
       return { kind: "downloading", percent: Math.round(state.downloadPercent ?? 0) } as const;
     case "downloaded":
@@ -65,7 +65,6 @@ export interface BootErrorEnvironment {
   readonly time: string;
 }
 
-/** Plain text that is shown and copied as-is, so users see exactly what they share. */
 export function buildErrorReport(error: unknown, environment: BootErrorEnvironment) {
   const parts: Array<string> = [];
   const seen = new Set<unknown>();
@@ -116,7 +115,6 @@ function readEnvironment(bridge: DesktopBridge | undefined): BootErrorEnvironmen
   };
 }
 
-/** Opens More options by default when startup already failed in this tab a moment ago. */
 function isRepeatFailure(now: number) {
   try {
     const previous = Number(sessionStorage.getItem(LAST_FAILURE_KEY));
@@ -200,7 +198,7 @@ function mountUpdateButton(
       action?.kind === "install"
         ? bridge.installUpdate()
         : action?.kind === "download"
-          ? bridge.downloadUpdate()
+          ? bridge.requestUpdateConfirmation().then(() => bridge.downloadUpdate())
           : undefined;
     run?.then(
       (result) => render(result.state),

@@ -202,8 +202,7 @@ describe("t3 pair", () => {
     ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
-  // The MagicDNS probe fails whenever the host cannot reach its own *.ts.net name,
-  // so it cannot be what decides that the port is free.
+  // The MagicDNS probe fails whenever the host cannot reach its own *.ts.net name, so it cannot decide the port is free.
   it.effect(
     "leaves another app's Serve route alone when the host cannot reach its MagicDNS URL",
     () =>
@@ -430,8 +429,7 @@ describe("t3 pair", () => {
     ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
-  // regression: #10516 minting opens the target database with this checkout's
-  // migrations, so a worktree must never fall back to the live install.
+  // regression: #10516 minting must never fall back to the live install's database.
   it.effect("does not fall back to the shared home from a linked worktree", () =>
     withDescriptorServer((origin) =>
       Effect.gen(function* () {
@@ -470,8 +468,7 @@ describe("t3 pair", () => {
     ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
-  // regression: #15492 an older CLI minted into a V1 database the protocol 2
-  // server never reads, so pairing must refuse before opening the database.
+  // regression: #15492 an older CLI minted into a V1 database the protocol 2 server never reads.
   it.effect("rejects a server on another protocol before opening its database", () =>
     withDescriptorServer(
       (origin) =>
@@ -498,7 +495,7 @@ describe("t3 pair", () => {
           if (Exit.isFailure(exit)) {
             assert.include(
               String(Cause.squash(exit.cause)),
-              `t3@0.0.45 pair --base-dir ${baseDir}`,
+              "The running T3 Code server (0.0.45) speaks orchestration protocol 1",
             );
           }
         }),
@@ -507,8 +504,7 @@ describe("t3 pair", () => {
     ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
-  // Without the capability `tailscale serve` blocks on an enablement URL, so
-  // pairing must stop at status instead of spawning it.
+  // Without the capability `tailscale serve` blocks on an enablement URL.
   it.effect("explains a tailnet without HTTPS serve instead of running tailscale serve", () =>
     withDescriptorServer((origin) =>
       Effect.gen(function* () {
@@ -559,8 +555,7 @@ describe("t3 pair", () => {
     ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
-  // regression: #35517 - the macOS Tailscale apps refuse Serve targets other than
-  // localhost, 127.0.0.1 and ::1, so a specific bind needs an explanation.
+  // regression: #35517 the macOS Tailscale apps refuse Serve targets other than loopback names.
   it.effect("names the bind address when Tailscale refuses it as a Serve target", () =>
     Effect.gen(function* () {
       const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-remote-"));
@@ -625,8 +620,7 @@ describe("t3 pair", () => {
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
-  // regression: #37459 - on Linux without an operator, tailscaled refuses Serve config
-  // from a normal user, and the CLI must say how to fix it.
+  // regression: #37459 on Linux without an operator, tailscaled refuses Serve config from a normal user.
   it.effect("explains the operator fix when Tailscale denies the Serve config", () =>
     Effect.gen(function* () {
       const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-remote-"));

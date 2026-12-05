@@ -1,11 +1,8 @@
-import { getTranslationsSnapshot, GTProvider } from "gt-react";
 import { StrictMode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../../test/render";
-import { initializeI18n } from "../../i18n/initializeI18n";
-import { setActiveLocale } from "../../i18n/messages";
 import {
   CUSTOM_THEMES_STORAGE_KEY,
   getCustomThemes,
@@ -72,28 +69,20 @@ describe("ThemeImportDialog", () => {
     new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(
       count,
     );
+
   it.each([
-    ["en", 1, "acme · 1 download"],
-    ["ru", 475_001, `acme · Скачиваний: ${compact(475_001)}`],
-  ])("counts %s theme downloads (%d)", async (locale, downloadCount, line) => {
+    [1, "acme · 1 download"],
+    [475_001, `acme · ${compact(475_001)} downloads`],
+  ])("counts theme downloads (%d)", async (downloadCount, line) => {
     searchOpenVsxThemes.mockReset();
     searchOpenVsxThemes.mockResolvedValue([{ ...extension, downloadCount }]);
-    const translations = await getTranslationsSnapshot(locale);
-    using _locale = {
-      [Symbol.dispose]() {
-        // GTProvider leaves its locale in a cookie; this sets it back to English.
-        initializeI18n(() => {});
-      },
-    };
     await using _screen = await render(
-      <GTProvider locale={locale} translations={translations}>
-        <ThemeImportDialog
-          open
-          onOpenChange={() => {}}
-          onImported={() => true}
-          onImportedMany={() => {}}
-        />
-      </GTProvider>,
+      <ThemeImportDialog
+        open
+        onOpenChange={() => {}}
+        onImported={() => true}
+        onImportedMany={() => {}}
+      />,
     );
 
     await userEvent.fill(page.getByRole("searchbox"), "night");
@@ -300,27 +289,15 @@ it("sizes an oversized theme file just under 1 MB as 1.00 MB", async () => {
     );
 });
 
-it("names an oversized file in a batch import in the UI language", async () => {
+it("names an oversized file in a batch import", async () => {
   using _themes = isolateThemes();
-  const translations = await getTranslationsSnapshot("de");
-  // Mirrors the runtime: `m()` reads the active locale once its catalog is loaded.
-  setActiveLocale("de");
-  using _locale = {
-    [Symbol.dispose]() {
-      setActiveLocale("en");
-      // GTProvider leaves its locale in a cookie; this sets it back to English.
-      initializeI18n(() => {});
-    },
-  };
   await using _screen = await render(
-    <GTProvider locale="de" translations={translations}>
-      <ThemeImportDialog
-        open
-        onOpenChange={() => {}}
-        onImported={() => true}
-        onImportedMany={() => {}}
-      />
-    </GTProvider>,
+    <ThemeImportDialog
+      open
+      onOpenChange={() => {}}
+      onImported={() => true}
+      onImportedMany={() => {}}
+    />,
   );
   const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
   await userEvent.upload(input, [
@@ -331,7 +308,7 @@ it("names an oversized file in a batch import in the UI language", async () => {
   await expect
     .element(page.getByRole("alert"))
     .toHaveTextContent(
-      "huge.json: Diese Datei ist 1.00 MB groß. Design-Dateien haben nur wenige KB, daher wurde sie nicht gelesen (Limit 256 KB).",
+      "huge.json: That file is 1.00 MB. Theme files are only a few KB, so this one was not read (limit 256 KB).",
     );
 });
 

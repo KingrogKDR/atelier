@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Runtime archives must run without host Node, npm, or compilers. */
+// Runtime archives must run without host Node, npm, or compilers.
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Config from "effect/Config";
@@ -29,7 +29,6 @@ import {
 } from "./build-desktop-artifact.ts";
 import { assertLinuxArm64PageCompatibility } from "./lib/linux-arm64-sea.ts";
 import { selectCliRuntimeExternalDependencies } from "./lib/cli-external-packages.ts";
-import { signWithJsign } from "./lib/windows-jsign.ts";
 import { windowsSystemTar } from "./lib/windows-tar.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
 
@@ -131,7 +130,7 @@ const requireInput = Effect.fn("requireInput")(function* (inputPath: string, hin
   }
 });
 
-/** Installed runtimes cannot rely on pnpm's store layout surviving archival. */
+// Installed runtimes cannot rely on pnpm's store layout surviving archival.
 const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (input: {
   readonly repoRoot: string;
   readonly stageDir: string;
@@ -261,7 +260,7 @@ const stageWebClient = Effect.fn("stageWebClient")(function* (source: string, ta
   }
 });
 
-/** Node links libatomic.so.1, which Ubuntu server and container images lack, so t3 carries its own. */
+// Node links libatomic.so.1, which Ubuntu server and container images lack, so t3 carries its own.
 const bundleLinuxLibatomic = Effect.fn("bundleLinuxLibatomic")(function* (input: {
   readonly repoRoot: string;
   readonly contentDir: string;
@@ -344,86 +343,21 @@ const NotarySubmission = Schema.Struct({
   id: Schema.NonEmptyString,
   status: Schema.optional(Schema.String),
 });
-// Final failures from Apple's Notary API. "In Progress" is pending and has no log yet.
-const rejectedNotaryStatuses: ReadonlySet<string> = new Set(["Invalid", "Rejected"]);
 const decodeNotarySubmission = Schema.decodeEffect(Schema.fromJsonString(NotarySubmission));
 
-/** Notarization runs only for a Developer ID identity with all three App Store Connect key values. */
-const resolveNotaryCredentials = Effect.fn("resolveNotaryCredentials")(function* () {
+// Apple Silicon requires signed binaries; notarization's hardened runtime also requires every native addon signed.
+export const signMacArchiveContents = Effect.fn("signMacArchiveContents")(function* (input: {
+  readonly repoRoot: string;
+  readonly contentDir: string;
+  readonly executablePath: string;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const signing = yield* MacSigningConfig;
   const identity = Option.getOrUndefined(signing.identity)?.trim() || "-";
   const key = Option.getOrUndefined(signing.appleApiKey);
   const keyId = Option.getOrUndefined(signing.appleApiKeyId);
   const issuer = Option.getOrUndefined(signing.appleApiIssuer);
-  const credentials =
-    identity !== "-" && key && keyId && issuer
-      ? Option.some(["--key", key, "--key-id", keyId, "--issuer", issuer])
-      : Option.none<ReadonlyArray<string>>();
-  return { identity, credentials };
-});
-
-const notarytool = Effect.fn("notarytool")(function* (
-  args: ReadonlyArray<string>,
-  credentials: ReadonlyArray<string>,
-) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const child = yield* spawner.spawn(
-    ChildProcess.make("xcrun", ["notarytool", ...args, ...credentials, "--output-format", "json"], {
-      stdout: "pipe",
-      stderr: "inherit",
-    }),
-  );
-  const [stdout, exitCode] = yield* Effect.all(
-    [Stream.mkString(Stream.decodeText(child.stdout)), child.exitCode],
-    { concurrency: "unbounded" },
-  );
-  const submission = yield* decodeNotarySubmission(stdout).pipe(Effect.option);
-  const status = Option.getOrUndefined(submission)?.status;
-  // A finished submission reports its status even when notarytool exits non-zero for it.
-  if (Option.isSome(submission) && status !== undefined && rejectedNotaryStatuses.has(status)) {
-    yield* runCommand(
-      ChildProcess.make("xcrun", ["notarytool", "log", submission.value.id, ...credentials]),
-      "notarytool log",
-    ).pipe(Effect.ignore);
-    return yield* new CliArchiveNotarizationRejectedError({
-      submissionId: submission.value.id,
-      status,
-    });
-  }
-  if (Number(exitCode) !== 0 || Option.isNone(submission)) {
-    return yield* new CliArchiveCommandFailedError({
-      command: `notarytool ${args[0]}`,
-      exitCode: Number(exitCode),
-    });
-  }
-  return submission.value;
-}, Effect.scoped);
-
-const requireAccepted = Effect.fn("requireAccepted")(function* (
-  submission: typeof NotarySubmission.Type,
-) {
-  if (submission.status !== "Accepted") {
-    return yield* new CliArchiveNotarizationRejectedError({
-      submissionId: submission.id,
-      status: submission.status ?? "without a status",
-    });
-  }
-  yield* Effect.log(`[cli-archive] Notarized t3 (${submission.id}).`);
-});
-
-/** Apple Silicon requires signed binaries; notarization's hardened runtime also requires every native addon signed. */
-export const signMacArchiveContents = Effect.fn("signMacArchiveContents")(function* (input: {
-  readonly repoRoot: string;
-  readonly contentDir: string;
-  readonly executablePath: string;
-  readonly notarySubmissionFile: Option.Option<string>;
-}) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const { identity, credentials } = yield* resolveNotaryCredentials();
-  const deferred = Option.getOrUndefined(input.notarySubmissionFile);
-  // A stale id would let await-notarization approve bytes from an earlier build.
-  if (deferred !== undefined) yield* fs.remove(deferred, { force: true });
 
   const entitlements = path.join(input.repoRoot, "apps/server/resources/cli-entitlements.plist");
   const libraries = (yield* fs.readDirectory(input.contentDir, { recursive: true }))
@@ -453,7 +387,7 @@ export const signMacArchiveContents = Effect.fn("signMacArchiveContents")(functi
     yield* Effect.log("[cli-archive] Signed ad hoc (no T3CODE_CLI_MAC_SIGN_IDENTITY).");
     return;
   }
-  if (Option.isNone(credentials)) {
+  if (!key || !keyId || !issuer) {
     yield* Effect.logWarning(
       "[cli-archive] Developer ID signed but not notarized (missing APPLE_API_KEY*).",
     );
@@ -465,57 +399,43 @@ export const signMacArchiveContents = Effect.fn("signMacArchiveContents")(functi
     ChildProcess.make("ditto", ["-c", "-k", "--keepParent", input.executablePath, notarizeZip]),
     "ditto (notarization zip)",
   );
-  const submission = yield* notarytool(
-    ["submit", notarizeZip, ...(deferred === undefined ? ["--wait"] : [])],
-    credentials.value,
-  ).pipe(Effect.ensuring(fs.remove(notarizeZip, { force: true }).pipe(Effect.ignore)));
-  if (deferred === undefined) {
-    yield* requireAccepted(submission);
-    return;
-  }
-  // The ticket lives with Apple, not in the archive, so the archive bytes are final before approval.
-  yield* fs.writeFileString(deferred, submission.id);
-  yield* Effect.log(
-    `[cli-archive] Submitted t3 for notarization (${submission.id}). Run await-notarization before publishing.`,
+  yield* Effect.addFinalizer(() => fs.remove(notarizeZip, { force: true }).pipe(Effect.ignore));
+  const credentials = ["--key", key, "--key-id", keyId, "--issuer", issuer];
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const child = yield* spawner.spawn(
+    ChildProcess.make(
+      "xcrun",
+      ["notarytool", "submit", notarizeZip, "--wait", ...credentials, "--output-format", "json"],
+      { stdout: "pipe", stderr: "inherit" },
+    ),
   );
-});
-
-/** Publication gate for a deferred submission: fails unless Apple accepted it. */
-export const awaitCliNotarization = Effect.fn("awaitCliNotarization")(function* (
-  submissionFile: string,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const { credentials } = yield* resolveNotaryCredentials();
-  const submitted = yield* fs.exists(submissionFile);
-  if (Option.isNone(credentials)) {
-    if (submitted) {
-      return yield* new CliArchiveInputMissingError({
-        inputPath: "T3CODE_CLI_MAC_SIGN_IDENTITY and APPLE_API_KEY*",
-        hint: `${submissionFile} names a submission, but its credentials are not set.`,
-      });
-    }
-    yield* Effect.log("[cli-archive] No notarization to await (signing or APPLE_API_KEY* unset).");
-    return;
-  }
-  if (!submitted) {
-    return yield* new CliArchiveInputMissingError({
-      inputPath: submissionFile,
-      hint: "Notarization is configured, but build-cli-archive recorded no submission.",
+  const [stdout, exitCode] = yield* Effect.all(
+    [Stream.mkString(Stream.decodeText(child.stdout)), child.exitCode],
+    { concurrency: "unbounded" },
+  );
+  const submission = Option.getOrUndefined(
+    yield* decodeNotarySubmission(stdout).pipe(Effect.option),
+  );
+  if (submission === undefined) {
+    return yield* new CliArchiveCommandFailedError({
+      command: "notarytool submit",
+      exitCode: Number(exitCode),
     });
   }
-  const id = (yield* fs.readFileString(submissionFile)).trim();
-  yield* requireAccepted(yield* notarytool(["wait", id], credentials.value));
-});
+  if (submission.status !== "Accepted") {
+    yield* runCommand(
+      ChildProcess.make("xcrun", ["notarytool", "log", submission.id, ...credentials]),
+      "notarytool log",
+    ).pipe(Effect.ignore);
+    return yield* new CliArchiveNotarizationRejectedError({
+      submissionId: submission.id,
+      status: submission.status ?? "without a status",
+    });
+  }
+  yield* Effect.log(`[cli-archive] Notarized t3 (${submission.id}).`);
+}, Effect.scoped);
 
-const WindowsSigningConfig = Config.all({
-  endpoint: Config.String("AZURE_TRUSTED_SIGNING_ENDPOINT").pipe(Config.option),
-  accountName: Config.String("AZURE_TRUSTED_SIGNING_ACCOUNT_NAME").pipe(Config.option),
-  certificateProfileName: Config.String("AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME").pipe(
-    Config.option,
-  ),
-});
-
-/** Node's Windows --build-sea leaves a stale Authenticode offset pointing into rebuilt resources instead of certificates. */
+// Node's Windows --build-sea leaves a stale Authenticode offset pointing into rebuilt resources instead of certificates.
 const stripStaleAuthenticodeEntry = Effect.fn("stripStaleAuthenticodeEntry")(function* (
   executablePath: string,
 ) {
@@ -529,15 +449,23 @@ const stripStaleAuthenticodeEntry = Effect.fn("stripStaleAuthenticodeEntry")(fun
       hint: "Expected a PE executable to strip the stale signature entry from.",
     });
   }
-  const optionalHeader = peOffset + 24;
-  const magic = view.getUint16(optionalHeader, true);
-  // PE data directories start at +112 (PE32+) or +96 (PE32); index 4 holds the certificate offset and size.
-  const securityEntry = optionalHeader + (magic === 0x20b ? 112 : 96) + 4 * 8;
+  const peSignatureAndCoffHeaderSize = 24;
+  const pe32PlusMagic = 0x20b;
+  const pe32PlusDataDirectoriesOffset = 112;
+  const pe32DataDirectoriesOffset = 96;
+  const securityDirectoryIndex = 4;
+  const dataDirectoryEntrySize = 8;
+  const optionalHeader = peOffset + peSignatureAndCoffHeaderSize;
+  const dataDirectories =
+    optionalHeader +
+    (view.getUint16(optionalHeader, true) === pe32PlusMagic
+      ? pe32PlusDataDirectoriesOffset
+      : pe32DataDirectoriesOffset);
+  const securityEntry = dataDirectories + securityDirectoryIndex * dataDirectoryEntrySize;
   const offset = view.getUint32(securityEntry, true);
   const size = view.getUint32(securityEntry + 4, true);
   if (offset === 0 && size === 0) return;
   if (offset + size === bytes.byteLength) {
-    // Let signtool replace intact certificate tables ending at EOF.
     return;
   }
   view.setUint32(securityEntry, 0, true);
@@ -548,49 +476,12 @@ const stripStaleAuthenticodeEntry = Effect.fn("stripStaleAuthenticodeEntry")(fun
   );
 });
 
-const signWindowsExecutable = Effect.fn("signWindowsExecutable")(function* (
-  executablePath: string,
-) {
-  const signing = yield* WindowsSigningConfig;
-  const endpoint = Option.getOrUndefined(signing.endpoint);
-  const accountName = Option.getOrUndefined(signing.accountName);
-  const profile = Option.getOrUndefined(signing.certificateProfileName);
-  if (!endpoint || !accountName || !profile) {
-    yield* Effect.log("[cli-archive] Windows signing disabled (missing Azure Trusted Signing).");
-    return;
-  }
-  yield* stripStaleAuthenticodeEntry(executablePath);
-  if ((yield* HostProcess.Platform) !== "win32") {
-    yield* signWithJsign(executablePath);
-    yield* Effect.log("[cli-archive] Signed t3.exe (Azure Trusted Signing via jsign).");
-    return;
-  }
-  const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
-  const script = [
-    "$ErrorActionPreference = 'Stop';",
-    "Invoke-TrustedSigning",
-    `-Endpoint ${quote(endpoint)}`,
-    `-CodeSigningAccountName ${quote(accountName)}`,
-    `-CertificateProfileName ${quote(profile)}`,
-    "-FileDigest 'SHA256'",
-    "-TimestampRfc3161 'http://timestamp.acs.microsoft.com'",
-    "-TimestampDigest 'SHA256'",
-    `-Files ${quote(executablePath)}`,
-  ].join(" ");
-  yield* runCommand(
-    ChildProcess.make("pwsh", ["-NoProfile", "-NonInteractive", "-Command", script]),
-    "Invoke-TrustedSigning t3.exe",
-  );
-  yield* Effect.log("[cli-archive] Signed t3.exe (Azure Trusted Signing).");
-});
-
 const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   readonly platform: BuildPlatform;
   readonly arch: BuildArch;
   readonly version: string;
   readonly outputDir: string;
   readonly resourceMonitorDir: Option.Option<string>;
-  readonly notarySubmissionFile: Option.Option<string>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -661,10 +552,9 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
       repoRoot,
       contentDir,
       executablePath,
-      notarySubmissionFile: input.notarySubmissionFile,
     });
   } else if (input.platform === "win") {
-    yield* signWindowsExecutable(executablePath);
+    yield* stripStaleAuthenticodeEntry(executablePath);
   }
   if (input.platform !== "win") {
     yield* fs.chmod(executablePath, 0o755);
@@ -684,9 +574,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
       "zip",
     );
   } else if (input.platform === "win") {
-    // Windows ships bsdtar, which writes zip natively. Name it by path: under
-    // the Git Bash shell CI uses, a bare `tar` is GNU tar, which neither
-    // writes zip nor accepts a drive-letter path.
+    // Name bsdtar by path: under Git Bash a bare `tar` is GNU tar, which cannot write zip.
     yield* runCommand(
       ChildProcess.make(windowsSystemTar(), ["-a", "-c", "-f", archivePath, "-C", stageRoot, stem]),
       "tar (zip)",
@@ -725,28 +613,9 @@ const command = Command.make(
       ),
       Flag.optional,
     ),
-    notarySubmissionFile: Flag.String("notary-submission-file").pipe(
-      Flag.withDescription(
-        "macOS: submit for notarization without waiting and write the submission id here. Publish only after await-notarization succeeds.",
-      ),
-      Flag.optional,
-    ),
   },
   (input) => buildCliArchive(input).pipe(Effect.scoped),
-).pipe(
-  Command.withDescription("Package the t3 single-executable into a per-platform archive."),
-  Command.withSubcommands([
-    Command.make(
-      "await-notarization",
-      { submissionFile: Flag.String("submission-file") },
-      (input) => awaitCliNotarization(input.submissionFile),
-    ).pipe(
-      Command.withDescription(
-        "Wait for a --notary-submission-file submission; fail unless Accepted.",
-      ),
-    ),
-  ]),
-);
+).pipe(Command.withDescription("Package the t3 single-executable into a per-platform archive."));
 
 if (import.meta.main) {
   Command.run(command, { version: "0.0.0" }).pipe(
