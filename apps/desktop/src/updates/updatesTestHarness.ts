@@ -10,14 +10,11 @@ import * as Option from "effect/Option";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
-import * as ElectronApp from "../electron/ElectronApp.ts";
-import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
 import * as DesktopState from "../app/DesktopState.ts";
-import * as DesktopUpdateDmgDownload from "./DesktopUpdateDmgDownload.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
 
@@ -33,12 +30,6 @@ export interface UpdatesHarnessOptions {
   readonly setDisableDifferentialDownload?: Effect.Effect<void>;
   readonly downloadUpdate?: Effect.Effect<void, ElectronUpdater.ElectronUpdaterDownloadUpdateError>;
   readonly quitAndInstall?: Effect.Effect<void, ElectronUpdater.ElectronUpdaterQuitAndInstallError>;
-  readonly unsignedMac?: boolean;
-  readonly dmgDownload?: Effect.Effect<
-    void,
-    DesktopUpdateDmgDownload.DesktopUpdateDmgDownloadError
-  >;
-  readonly openPath?: Effect.Effect<boolean>;
   readonly stopBackend?: Effect.Effect<void>;
   readonly startBackend?: Effect.Effect<void>;
   readonly backendDesiredRunning?: boolean;
@@ -48,7 +39,9 @@ export interface UpdatesHarnessOptions {
   readonly installRecord?: string | undefined;
   readonly policy?: DesktopUpdatePolicy.UpdatePolicy;
   readonly appVersion?: string;
+  /** Starts from in-memory settings with this track saved, as after a restart. */
   readonly savedChannel?: DesktopAppSettings.DesktopSettings["updateChannel"];
+  /** Adds a WSL backend beside the primary, as on a Windows host with WSL enabled. */
   readonly wslBackend?: boolean;
 }
 
@@ -63,9 +56,6 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   const listeners = new Map<string, Set<(...args: readonly unknown[]) => void>>();
   const sentStates: DesktopUpdateState[] = [];
   const installSteps: string[] = [];
-  const dmgDownloads: { url: string; destination: string; sha512: string | undefined }[] = [];
-  const openedPaths: string[] = [];
-  let quitCount = 0;
 
   const addListener = (eventName: string, listener: (...args: readonly unknown[]) => void) => {
     const eventListeners = listeners.get(eventName) ?? new Set();
@@ -145,28 +135,6 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     }),
     syncAllAppearance: () => Effect.void,
   } satisfies ElectronWindow.ElectronWindow["Service"]);
-
-  const layerDmgDownload = Layer.succeed(DesktopUpdateDmgDownload.DesktopUpdateDmgDownload, {
-    download: Effect.fn("harness.dmgDownload")(function* ({ url, destination, sha512 }) {
-      dmgDownloads.push({ url, destination, sha512 });
-      yield* options.dmgDownload ?? Effect.void;
-    }),
-  });
-
-  const layerShell = Layer.mock(ElectronShell.ElectronShell, {
-    openPath: (path) =>
-      Effect.sync(() => {
-        openedPaths.push(path);
-        installSteps.push("openPath");
-      }).pipe(Effect.andThen(options.openPath ?? Effect.succeed(true))),
-  });
-
-  const layerApp = Layer.mock(ElectronApp.ElectronApp, {
-    quit: Effect.sync(() => {
-      quitCount += 1;
-      installSteps.push("quit");
-    }),
-  });
 
   const layerSshEnvironment = Layer.mock(DesktopSshEnvironment.DesktopSshEnvironment, {
     closeAllTunnels: Effect.sync(() => {
@@ -283,9 +251,6 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     path.endsWith(DesktopUpdates.DESKTOP_UPDATE_INSTALL_RECORD_FILE);
   const layerFileSystem = FileSystem.layerNoop({
     readFileString: (path) => {
-      if (options.unsignedMac && path.replaceAll("\\", "/") === "/repo/package.json") {
-        return Effect.succeed('{"t3codeUnsignedMac":true}');
-      }
       const installRecord = isInstallRecord(path)
         ? (installRecords.get(path) ?? previousInstallRecord)
         : undefined;
@@ -328,9 +293,6 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     Layer.provide(layerFileSystem),
     Layer.provide(DesktopUpdatePolicy.layerTest(options.policy)),
     Layer.provideMerge(layerUpdater),
-    Layer.provideMerge(layerDmgDownload),
-    Layer.provideMerge(layerShell),
-    Layer.provideMerge(layerApp),
     Layer.provideMerge(layerWindow),
     Layer.provideMerge(layerBackend),
     Layer.provideMerge(layerSshEnvironment),
@@ -359,15 +321,13 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
         /[\\/]desktop-update-in-progress$/.test(path),
       )?.[1],
     installRecords,
+    /** Paths removed behind the app's back, as by a cache cleaner. */
     deletedFiles,
     previousInstallRecord: () => previousInstallRecord,
     downloadCount: () => downloadCount,
-    homeDirectory: `/tmp/t3-desktop-updates-home-${process.pid}`,
-    dmgDownloads,
-    openedPaths,
-    quitCount: () => quitCount,
     feedUrls: (): ElectronUpdater.ElectronUpdaterFeedUrl[] => feedUrls,
     fullChangelog: () => fullChangelog,
+    /** Whether each feed check could offer an older release, and the flag now. */
     checkAllowedDowngrade,
     allowDowngrade: () => allowDowngrade,
     listenerCount: () =>

@@ -56,11 +56,7 @@ export function showDesktopUpdateDownloadedToast(
     title: m(msg("Update downloaded")),
     description: (
       <>
-        {state.installsFromDiskImage ? (
-          <T>Quit the app from the update button to open the installer.</T>
-        ) : (
-          <T>Restart the app from the update button to install it.</T>
-        )}
+        <T>Restart the app from the update button to install it.</T>
         {releaseUrl ? <ReleaseNotesLink releaseUrl={releaseUrl} shell={shell} /> : null}
       </>
     ),

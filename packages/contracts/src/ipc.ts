@@ -295,7 +295,6 @@ export interface DesktopUpdateState {
   canRetry: boolean;
   notAppliedVersion?: string;
   channelBlockedByPolicy?: true;
-  installsFromDiskImage?: true;
   trackMismatch?: { readonly buildChannel: DesktopUpdateChannel };
   dismissed?: true;
 }
@@ -339,7 +338,6 @@ export const DesktopUpdateStateSchema = Schema.Struct({
   canRetry: Schema.Boolean,
   notAppliedVersion: Schema.optionalKey(Schema.String),
   channelBlockedByPolicy: Schema.optionalKey(Schema.Literal(true)),
-  installsFromDiskImage: Schema.optionalKey(Schema.Literal(true)),
   trackMismatch: Schema.optionalKey(Schema.Struct({ buildChannel: DesktopUpdateChannelSchema })),
   dismissed: Schema.optionalKey(Schema.Literal(true)),
 });

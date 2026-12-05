@@ -84,17 +84,11 @@ export function getArm64IntelBuildWarningDescription(
     );
   }
   if (action === "install") {
-    return state.installsFromDiskImage
-      ? resolve(
-          msg(
-            "This Mac has Apple Silicon, but T3 Code is still running the Intel build under Rosetta. Quit to open the downloaded Apple Silicon installer.",
-          ),
-        )
-      : resolve(
-          msg(
-            "This Mac has Apple Silicon, but T3 Code is still running the Intel build under Rosetta. Restart to install the downloaded Apple Silicon build.",
-          ),
-        );
+    return resolve(
+      msg(
+        "This Mac has Apple Silicon, but T3 Code is still running the Intel build under Rosetta. Restart to install the downloaded Apple Silicon build.",
+      ),
+    );
   }
   return resolve(
     msg(
@@ -140,13 +134,6 @@ export function getDesktopUpdateButtonTooltip(
       );
     }
     const version = state.downloadedVersion ?? state.availableVersion;
-    if (state.installsFromDiskImage) {
-      return version === null
-        ? resolve(msg("Update ready downloaded. Click to open the installer and quit."))
-        : resolve(
-            msg("Update {version} downloaded. Click to open the installer and quit.", { version }),
-          );
-    }
     return version === null
       ? resolve(msg("Update ready downloaded. Click to restart and install."))
       : resolve(msg("Update {version} downloaded. Click to restart and install.", { version }));
@@ -158,17 +145,11 @@ export function getDesktopUpdateButtonTooltip(
       );
     }
     if (state.downloadedVersion) {
-      return state.installsFromDiskImage
-        ? resolve(
-            msg("Update {version} downloaded. Click to open the installer and quit.", {
-              version: state.downloadedVersion,
-            }),
-          )
-        : resolve(
-            msg("Update {version} downloaded. Click to restart and install.", {
-              version: state.downloadedVersion,
-            }),
-          );
+      return resolve(
+        msg("Update {version} downloaded. Click to restart and install.", {
+          version: state.downloadedVersion,
+        }),
+      );
     }
     if (state.trackMismatch !== undefined) {
       return resolve(
@@ -197,27 +178,10 @@ export function getDesktopUpdateButtonTooltip(
 }
 
 export function getDesktopUpdateInstallConfirmationMessage(
-  state: Pick<
-    DesktopUpdateState,
-    "availableVersion" | "downloadedVersion" | "installsFromDiskImage"
-  >,
+  state: Pick<DesktopUpdateState, "availableVersion" | "downloadedVersion">,
   resolve: MessageResolver = m,
 ): string {
   const version = state.downloadedVersion ?? state.availableVersion;
-  if (state.installsFromDiskImage) {
-    return version
-      ? resolve(
-          msg(
-            "Open the installer for update {version} and quit T3 Code?\n\nAny running tasks will be interrupted. Replace the app with the downloaded one, then reopen it.",
-            { version },
-          ),
-        )
-      : resolve(
-          msg(
-            "Open the installer for the update and quit T3 Code?\n\nAny running tasks will be interrupted. Replace the app with the downloaded one, then reopen it.",
-          ),
-        );
-  }
   return version
     ? resolve(
         msg(

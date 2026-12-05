@@ -81,14 +81,12 @@ export function SidebarUpdateCapsule({
   local,
   icon,
   onRestart,
-  installsFromDiskImage,
 }: {
   readonly run: UpdateEverythingRun;
   readonly currentMachines: ReadonlyArray<UpdateEverythingMachine>;
   readonly local: UpdateRunLocalState;
   readonly icon: ReactNode;
   readonly onRestart?: () => Promise<void>;
-  readonly installsFromDiskImage?: true;
 }) {
   const machines = useUpdateRunMachineViews(run, currentMachines);
   const hasActiveMachine = machines.some(
@@ -198,7 +196,7 @@ export function SidebarUpdateCapsule({
                 <T>This app</T>
               </span>
               <Button size="xs" variant="outline" onClick={() => void onRestart()}>
-                {installsFromDiskImage ? <T>Quit to update</T> : <T>Restart to update</T>}
+                <T>Restart to update</T>
               </Button>
             </div>
           ) : null}

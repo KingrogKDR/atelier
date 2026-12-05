@@ -9,11 +9,6 @@ Click the **Update** button at the bottom of the sidebar (web or desktop) to upd
 - Hover to preview what will update; click while running to view per-machine progress or retry failures.
 - Confirmation dialogs show which machines are skipped (offline or manual-only) and how many active threads will pause/resume.
 - Choose **Later** on the desktop restart countdown to restart when ready.
-- Confirming a desktop update from anywhere also updates the SSH hosts the dialog lists. A failed host can be retried on its own, and the restart waits for that retry.
-
-## Unsigned macOS builds
-
-macOS can't install an unsigned build's update in place. After you confirm, the update's disk image downloads to your Downloads folder and opens. When you restart to update, the app quits: drag it onto **Applications** to replace the old version, then open it again. Other machines can't update an unsigned Mac for you; update it on that Mac.
 
 ## Continue threads after restarts
 

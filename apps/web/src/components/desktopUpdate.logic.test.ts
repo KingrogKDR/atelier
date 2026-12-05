@@ -6,7 +6,6 @@ import {
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateConfirmationState,
   getDesktopUpdateActionError,
-  getDesktopUpdateInstallConfirmationMessage,
   installDesktopUpdate,
   isDesktopUpdateButtonDisabled,
   resolveDesktopUpdateButtonAction,
@@ -161,26 +160,6 @@ describe("update confirmation", () => {
     const shown = getDesktopUpdateConfirmationState(confirming);
     expect(shown.releaseNotes.map((entry) => entry.version)).toEqual(["1.2.0"]);
     expect(shown.omittedReleaseCount).toBe(3);
-  });
-});
-
-describe("unsigned macOS install", () => {
-  const downloaded: DesktopUpdateState = {
-    ...baseState,
-    status: "downloaded",
-    availableVersion: "1.2.0",
-    downloadedVersion: "1.2.0",
-  };
-
-  it("says the app quits to open the installer instead of restarting", () => {
-    const unsigned = { ...downloaded, installsFromDiskImage: true as const };
-    expect(getDesktopUpdateButtonTooltip(unsigned)).toBe(
-      "Update 1.2.0 downloaded. Click to open the installer and quit.",
-    );
-    expect(getDesktopUpdateInstallConfirmationMessage(unsigned)).toContain("Open the installer");
-    expect(getDesktopUpdateButtonTooltip(downloaded)).toBe(
-      "Update 1.2.0 downloaded. Click to restart and install.",
-    );
   });
 });
 
