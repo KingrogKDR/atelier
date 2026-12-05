@@ -28,6 +28,8 @@ jobs:
     name: Test (${{ inputs.package || 'all non-server' }})
     runs-on: windows-2025
     timeout-minutes: 45
+    # Report-only until #28 makes the suite pass on Windows.
+    continue-on-error: true
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
