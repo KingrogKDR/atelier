@@ -355,7 +355,9 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     installSteps,
     updateRestartMarkers,
     updateInProgressMarker: () =>
-      [...updateMarkerContents].find(([path]) => path.endsWith("/desktop-update-in-progress"))?.[1],
+      [...updateMarkerContents].find(([path]) =>
+        /[\\/]desktop-update-in-progress$/.test(path),
+      )?.[1],
     installRecords,
     deletedFiles,
     previousInstallRecord: () => previousInstallRecord,
