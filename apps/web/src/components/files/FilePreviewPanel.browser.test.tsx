@@ -492,18 +492,8 @@ describe("source file scroll", () => {
         truncated: false,
       };
 
-      // The margin keeps the upward drag's pointer inside the page: Windows Chromium doesn't
-      // autoscroll a selection for a pointer above the viewport.
       await using screen = await render(
-        <div
-          style={{
-            width: 560,
-            height: 400,
-            marginTop: 100,
-            display: "flex",
-            flexDirection: "column",
-          }}
-        >
+        <div style={{ width: 560, height: 400, display: "flex", flexDirection: "column" }}>
           {filePreview("notes.md")}
         </div>,
       );
@@ -554,7 +544,9 @@ describe("source file scroll", () => {
           clickCount: 1,
         });
 
-      const startX = direction === "up" ? startRect.left + 140 : startRect.left + 2;
+      // A press on one pixel column per platform font (x+20 on Linux, x+140 on Windows) moves only the
+      // caret when dragged, so keep the press clear of both.
+      const startX = direction === "up" ? startRect.left + 100 : startRect.left + 2;
       // The editor records the drag anchor on the press's selectionchange; drag only after it.
       const anchored = new Promise((resolve) =>
         document.addEventListener("selectionchange", resolve, { once: true }),
