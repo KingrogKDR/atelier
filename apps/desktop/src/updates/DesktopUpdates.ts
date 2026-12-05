@@ -33,11 +33,14 @@ import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
+import * as ElectronApp from "../electron/ElectronApp.ts";
+import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
+import * as DesktopUpdateDmgDownload from "./DesktopUpdateDmgDownload.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import {
   normalizeDesktopUpdateReleaseNotes,
@@ -86,7 +89,17 @@ const UpdateInfo = Schema.Struct({
   releaseName: Schema.optional(Schema.NullOr(Schema.String)),
   releaseDate: Schema.optional(Schema.String),
   downloadedFile: Schema.optional(Schema.String),
+  files: Schema.optional(
+    Schema.Array(Schema.Struct({ url: Schema.String, sha512: Schema.optional(Schema.String) })),
+  ),
 });
+
+const AppPackageUpdateMetadata = Schema.Struct({
+  t3codeUnsignedMac: Schema.optional(Schema.Boolean),
+});
+const decodeAppPackageUpdateMetadata = Schema.decodeEffect(
+  Schema.fromJsonString(AppPackageUpdateMetadata),
+);
 
 const DownloadProgressInfo = Schema.Struct({
   percent: Schema.Number,
@@ -396,7 +409,10 @@ export const make = Effect.gen(function* () {
   const pool = yield* DesktopBackendPool.DesktopBackendPool;
   const sshEnvironment = yield* DesktopSshEnvironment.DesktopSshEnvironment;
   const desktopState = yield* DesktopState.DesktopState;
+  const electronApp = yield* ElectronApp.ElectronApp;
+  const electronShell = yield* ElectronShell.ElectronShell;
   const electronUpdater = yield* ElectronUpdater.ElectronUpdater;
+  const dmgDownload = yield* DesktopUpdateDmgDownload.DesktopUpdateDmgDownload;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -404,6 +420,20 @@ export const make = Effect.gen(function* () {
   const policy = yield* DesktopUpdatePolicy.DesktopUpdatePolicy;
   // Any user can set the mock flag, so it never replaces an administrator's update source.
   const mockUpdates = config.mockUpdates && policy.message === null;
+
+  // Squirrel.Mac refuses unsigned updates, so those builds download the dmg and the user replaces the app.
+  const unsignedMac =
+    environment.platform === "darwin" &&
+    (yield* fileSystem
+      .readFileString(environment.path.join(environment.appRoot, "package.json"))
+      .pipe(
+        Effect.flatMap(decodeAppPackageUpdateMetadata),
+        Effect.map((metadata) => metadata.t3codeUnsignedMac === true),
+        Effect.orElseSucceed(() => false),
+      ));
+  const offeredDmgRef = yield* Ref.make(
+    Option.none<{ readonly url: string; readonly sha512: string | undefined }>(),
+  );
 
   const appUpdateYmlConfigRef = yield* Ref.make<Option.Option<AppUpdateYmlConfig>>(Option.none());
   const activeUpdateActionRef = yield* Ref.make<Option.Option<UpdateAction>>(Option.none());
@@ -650,6 +680,23 @@ export const make = Effect.gen(function* () {
         );
   });
 
+  const handleDownloadFailure = Effect.fn("desktop.updates.handleDownloadFailure")(function* (
+    error:
+      | ElectronUpdater.ElectronUpdaterDownloadUpdateError
+      | DesktopUpdateDmgDownload.DesktopUpdateDmgDownloadError,
+  ) {
+    const cause = error.cause === undefined ? "" : describeUpdateErrorCause(error.cause);
+    yield* updateState((current) =>
+      reduceDesktopUpdateStateOnDownloadFailure(current, `${error.message} ${cause}`.trim()),
+    );
+    yield* logUpdaterError(error.message, {
+      errorTag: error._tag,
+      cause,
+      channel: error._tag === "ElectronUpdaterDownloadUpdateError" ? error.channel : undefined,
+    });
+    return { accepted: true, completed: false };
+  });
+
   // Install refreshes before downloading, and a second check could pick a stale, older release.
   const downloadAvailableUpdate = Effect.fn("desktop.updates.downloadAvailableUpdate")(function* (
     refresh: boolean,
@@ -706,24 +753,60 @@ export const make = Effect.gen(function* () {
         isArm64HostRunningIntelBuild(environment.runtimeInfo),
       );
       yield* logUpdaterInfo("downloading update");
-      yield* electronUpdater.downloadUpdate;
+      if (!unsignedMac) {
+        yield* electronUpdater.downloadUpdate;
+        return { accepted: true, completed: true };
+      }
+
+      const dmg = yield* Ref.get(offeredDmgRef);
+      const yml = Option.getOrUndefined(yield* Ref.get(appUpdateYmlConfigRef));
+      const feedBase = mockUpdates
+        ? `http://localhost:${config.mockUpdateServerPort}`
+        : (policy.feedUrl ??
+          (yml?.provider === "github" && yml.owner && yml.repo
+            ? `https://github.com/${yml.owner}/${yml.repo}/releases/download/v${state.availableVersion}`
+            : yml?.provider === "generic"
+              ? yml.url
+              : undefined));
+      if (Option.isNone(dmg) || !feedBase) {
+        return yield* new DesktopUpdateDmgDownload.DesktopUpdateDmgDownloadError({
+          reason: "this release has no disk image for this Mac.",
+        });
+      }
+      const dmgUrl = new URL(dmg.value.url, `${feedBase.replace(/\/+$/, "")}/`);
+      const downloadsDir = environment.path.join(environment.homeDirectory, "Downloads");
+      const destination = environment.path.join(
+        downloadsDir,
+        environment.path.basename(dmgUrl.pathname),
+      );
+      yield* fileSystem.makeDirectory(downloadsDir, { recursive: true }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new DesktopUpdateDmgDownload.DesktopUpdateDmgDownloadError({
+              reason: "could not create the Downloads folder.",
+              cause,
+            }),
+        ),
+      );
+      yield* dmgDownload.download({
+        url: dmgUrl.href,
+        destination,
+        sha512: dmg.value.sha512,
+        onProgress: (percent) => handleDownloadProgress({ percent }),
+      });
+      yield* Ref.set(downloadedFileRef, Option.some(destination));
+      yield* updateState((current) =>
+        reduceDesktopUpdateStateOnDownloadComplete(current, state.availableVersion ?? ""),
+      );
+      yield* logUpdaterInfo("update downloaded", { version: state.availableVersion });
+      if (!(yield* electronShell.openPath(destination))) {
+        yield* logUpdaterWarning("Could not open the downloaded update disk image.");
+      }
       return { accepted: true, completed: true };
     }).pipe(
       Effect.catchTags({
-        ElectronUpdaterDownloadUpdateError: Effect.fn("desktop.updates.handleDownloadFailure")(
-          function* (error) {
-            const cause = describeUpdateErrorCause(error.cause);
-            yield* updateState((current) =>
-              reduceDesktopUpdateStateOnDownloadFailure(current, `${error.message} ${cause}`),
-            );
-            yield* logUpdaterError(error.message, {
-              errorTag: error._tag,
-              cause,
-              channel: error.channel,
-            });
-            return { accepted: true, completed: false };
-          },
-        ),
+        ElectronUpdaterDownloadUpdateError: handleDownloadFailure,
+        DesktopUpdateDmgDownloadError: handleDownloadFailure,
       }),
       Effect.onInterrupt(() =>
         updateState((current) =>
@@ -931,10 +1014,19 @@ export const make = Effect.gen(function* () {
         yield* Ref.set(installRunningBackendsRef, []);
 
         return yield* Effect.gen(function* () {
-          yield* writeUpdateRestartMarker;
-          yield* writeUpdateInProgressMarker;
-          const { downloadedVersion } = yield* Ref.get(updateStateRef);
-          if (downloadedVersion !== null) yield* writeInstallRecord(downloadedVersion);
+          // The user may not replace the app, so no marker or record may claim an update is coming.
+          if (unsignedMac) {
+            const dmgPath = yield* Ref.get(downloadedFileRef);
+            if (Option.isNone(dmgPath) || !(yield* electronShell.openPath(dmgPath.value))) {
+              yield* recoverFailedInstall("Could not open the downloaded update disk image.");
+              return { accepted: true, completed: false, failed: true };
+            }
+          } else {
+            yield* writeUpdateRestartMarker;
+            yield* writeUpdateInProgressMarker;
+            const { downloadedVersion } = yield* Ref.get(updateStateRef);
+            if (downloadedVersion !== null) yield* writeInstallRecord(downloadedVersion);
+          }
           // Stop pooled backends and SSH tunnels before quitAndInstall can outrun their scope finalizers.
           const instances = yield* pool.list;
           // stop clears desiredRunning, so retain the recovery set beforehand.
@@ -954,10 +1046,14 @@ export const make = Effect.gen(function* () {
             ],
             { concurrency: "unbounded" },
           );
-          yield* electronUpdater.quitAndInstall({
-            isSilent: true,
-            isForceRunAfter: true,
-          });
+          if (unsignedMac) {
+            yield* electronApp.quit;
+          } else {
+            yield* electronUpdater.quitAndInstall({
+              isSilent: true,
+              isForceRunAfter: true,
+            });
+          }
           return { accepted: true, completed: false, failed: false };
         }).pipe(
           Effect.catchTags({
@@ -1105,6 +1201,14 @@ export const make = Effect.gen(function* () {
             yield* Ref.set(lastLoggedDownloadMilestoneRef, -1);
             return;
           }
+          yield* Ref.set(
+            offeredDmgRef,
+            Option.fromNullishOr(
+              info.files?.find((file) =>
+                file.url.endsWith(`-${environment.runtimeInfo.appArch}.dmg`),
+              ),
+            ).pipe(Option.map(({ url, sha512 }) => ({ url, sha512 }))),
+          );
           if (isOffered(state) && state.availableVersion === info.version) return;
 
           const checkedAt = yield* currentIsoTimestamp;
