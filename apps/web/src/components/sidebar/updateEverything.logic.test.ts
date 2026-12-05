@@ -242,6 +242,24 @@ describe("runUpdateEverything", () => {
     expect(result.localReady).toBe(false);
   });
 
+  it("updates the hosts while this app is still downloading", async () => {
+    const { promise: download, resolve: finishDownload } = Promise.withResolvers<boolean>();
+    const { promise: hostsStarted, resolve: startHosts } = Promise.withResolvers<void>();
+    const run = runUpdateEverything({
+      downloadLocal: () => download,
+      updateProviders: async () => [],
+      updateServers: async () => {
+        startHosts();
+        return ["ssh-a", "ssh-b"];
+      },
+    });
+
+    await hostsStarted;
+    finishDownload(true);
+
+    expect(await run).toEqual({ localReady: true, providers: [], servers: ["ssh-a", "ssh-b"] });
+  });
+
   it("stages servers while providers install and updates each once its own stage settles", async () => {
     const calls: string[] = [];
     const [slow, fast] = [EnvironmentId.make("slow"), EnvironmentId.make("fast")];

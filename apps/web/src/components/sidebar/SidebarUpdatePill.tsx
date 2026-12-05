@@ -189,7 +189,7 @@ export async function requestLocalUpdateConfirmation(bridge: DesktopBridge): Pro
   }
 }
 
-async function installLocalUpdate(
+export async function installLocalUpdate(
   bridge: DesktopBridge,
   reportError: ReportLocalUpdateError = toastUpdateError,
   expectedVersion?: string,

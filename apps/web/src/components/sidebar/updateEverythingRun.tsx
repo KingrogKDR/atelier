@@ -88,12 +88,16 @@ export function retryFailedUpdateRunServers(
     options: { readonly quiet: boolean },
   ) => Promise<ServerUpdateOutcome>,
   restored: ReadonlyMap<EnvironmentId, RestoredRetry> = new Map(),
+  onlyEnvironmentId?: EnvironmentId,
 ): void {
   const failed = (appAtomRegistry.get(updateEverythingRunAtom)?.machines ?? []).flatMap(
     (machine) => {
       const target = machine.server ?? restored.get(machine.environmentId);
       const targetVersion = target === "current" ? machine.handedOffVersion : target?.targetVersion;
-      return machine.result === "failed" && target !== undefined && targetVersion
+      return machine.result === "failed" &&
+        (onlyEnvironmentId === undefined || machine.environmentId === onlyEnvironmentId) &&
+        target !== undefined &&
+        targetVersion
         ? [
             {
               environmentId: machine.environmentId,

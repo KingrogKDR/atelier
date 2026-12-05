@@ -211,6 +211,59 @@ describe("retryFailedUpdateRunServers", () => {
     ]);
   });
 
+  it("retries one failed host alone, leaving the other failed hosts and this app as they are", () => {
+    using _config = vi
+      .spyOn(serverEnvironment, "configValueAtom")
+      .mockImplementation(() =>
+        Atom.make({ environment: { serverVersion: "9.9.8" } } as unknown as ServerConfig),
+      );
+    const failedHost = (id: string) => {
+      const environmentId = EnvironmentId.make(id);
+      return {
+        environmentId,
+        label: id,
+        updatesProviders: false,
+        server: {
+          environmentId,
+          serverLabel: id,
+          selfUpdate: "boot-service" as const,
+          targetVersion: "9.9.9",
+        },
+        handedOffVersion: null,
+        startedAt: 0,
+        result: "failed" as const,
+        failure: "Connection lost",
+        providerFailure: null,
+      };
+    };
+    setUpdateEverythingRun(() => ({
+      localVersion: "9.9.9",
+      phase: "countdown",
+      restartAt: 5_000,
+      machines: [failedHost("ssh-a"), failedHost("ssh-b")],
+    }));
+    const update = vi.fn(
+      (_target: ServerUpdateTarget) => new Promise<ServerUpdateOutcome>(() => {}),
+    );
+
+    retryFailedUpdateRunServers(update, new Map(), EnvironmentId.make("ssh-b"));
+
+    let run: UpdateEverythingRun | null = null;
+    setUpdateEverythingRun((current) => {
+      run = current;
+      return null;
+    });
+    expect(update.mock.calls.map(([target]) => target.environmentId)).toEqual(["ssh-b"]);
+    expect(run).toMatchObject({
+      localVersion: "9.9.9",
+      phase: "countdown",
+      machines: [
+        { environmentId: "ssh-a", result: "failed", failure: "Connection lost" },
+        { environmentId: "ssh-b", result: null, failure: null },
+      ],
+    });
+  });
+
   it("retries a row restored after a relaunch with the target it is given", () => {
     const environmentId = EnvironmentId.make("restored");
     const currentId = EnvironmentId.make("restored-current");

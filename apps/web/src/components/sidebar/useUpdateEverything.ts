@@ -47,7 +47,10 @@ function isHostedByThisApp(
 
 export type ReportLocalUpdateError = (title: string, description: string) => void;
 
-export function useUpdateEverything(localUpdateVersion: string | null) {
+export function useUpdateEverything(
+  localUpdateVersion: string | null,
+  { sshHostsOnly = false }: { readonly sshHostsOnly?: boolean } = {},
+) {
   const targetVersion = localUpdateVersion ?? APP_VERSION;
   const { environments } = useEnvironments();
   const resolve = useMessages();
@@ -66,12 +69,17 @@ export function useUpdateEverything(localUpdateVersion: string | null) {
     updateState: updateStates[index]!,
   }));
   const { targets: servers, skipped } = collectServerUpdateTargets(
-    machines,
+    sshHostsOnly
+      ? machines.filter(
+          (_, index) => environments[index]!.entry.target._tag === "SshConnectionTarget",
+        )
+      : machines,
     targetVersion,
     resolve,
   );
   const restarts = collectRestartingMachines(machines, servers, localUpdateVersion !== null);
-  const providers = useProviderUpdates();
+  const providerUpdates = useProviderUpdates();
+  const providers = sshHostsOnly ? { machines: [], updateAll: async () => [] } : providerUpdates;
   const updateServer = useServerUpdate();
   const stageServerUpdate = useAtomCommand(serverEnvironment.stageServerUpdate, {
     reportFailure: false,
