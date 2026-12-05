@@ -492,8 +492,18 @@ describe("source file scroll", () => {
         truncated: false,
       };
 
+      // The margin keeps the upward drag's pointer inside the page: Windows Chromium doesn't
+      // autoscroll a selection for a pointer above the viewport.
       await using screen = await render(
-        <div style={{ width: 560, height: 400, display: "flex", flexDirection: "column" }}>
+        <div
+          style={{
+            width: 560,
+            height: 400,
+            marginTop: 100,
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
           {filePreview("notes.md")}
         </div>,
       );
