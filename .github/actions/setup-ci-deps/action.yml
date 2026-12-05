@@ -39,7 +39,10 @@ runs:
       if: steps.vp_cache.outputs.cache-hit == 'true'
       shell: bash
       run: |
-        echo "$HOME/.vite-plus/bin" >> "$GITHUB_PATH"
+        bin="$HOME/.vite-plus/bin"
+        # Native Windows processes cannot resolve the POSIX path Git Bash gives $HOME.
+        if [[ "$RUNNER_OS" == Windows ]]; then bin="$(cygpath -w "$bin")"; fi
+        echo "$bin" >> "$GITHUB_PATH"
         "$HOME/.vite-plus/bin/vp" env use "${{ steps.vp.outputs.node }}"
 
     # vp retries and resumes downloads, so a short limit costs a stalled stream only a retry.
