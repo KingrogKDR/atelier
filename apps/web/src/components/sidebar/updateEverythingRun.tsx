@@ -138,8 +138,14 @@ export function retryFailedUpdateRunServers(
           startedAt,
         };
   });
+  if (pending.length > 0) {
+    setUpdateEverythingRun(
+      (run) =>
+        run && (run.phase === "countdown" ? { ...run, phase: "servers", restartAt: null } : run),
+    );
+  }
   for (const { target, providerFailure } of pending) {
-    void update(target, { quiet: true }).then((outcome) =>
+    const retry = update(target, { quiet: true }).then((outcome) =>
       settleUpdateRunMachine(
         target.environmentId,
         outcome.status === "updated"
@@ -150,6 +156,13 @@ export function retryFailedUpdateRunServers(
         { serverUpdated: outcome.status === "updated" },
       ),
     );
+    const handedOff = waitForServerUpdateHandoff(target.environmentId, retry);
+    retriesInFlight.set(target.environmentId, handedOff);
+    void handedOff.then(() => {
+      if (retriesInFlight.get(target.environmentId) === handedOff) {
+        retriesInFlight.delete(target.environmentId);
+      }
+    });
   }
 }
 
@@ -188,19 +201,41 @@ export function waitForServerUpdateHandoff(
 }
 
 let decideRestart: ((restart: boolean) => void) | null = null;
+const retriesInFlight = new Map<EnvironmentId, Promise<void>>();
 
 export function waitForUpdateRestart(delayMs: number): Promise<boolean> {
   return new Promise((resolve) => {
+    let decided = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const decide = (restart: boolean) => {
+      decided = true;
       clearTimeout(timer);
       decideRestart = null;
       resolve(restart);
     };
-    const timer = setTimeout(() => decide(true), delayMs);
+    const countDown = () => {
+      setUpdateEverythingRun(
+        (run) => run && { ...run, phase: "countdown", restartAt: Date.now() + delayMs },
+      );
+      timer = setTimeout(() => {
+        const retries = (appAtomRegistry.get(updateEverythingRunAtom)?.machines ?? []).flatMap(
+          (machine) => {
+            const retry = retriesInFlight.get(machine.environmentId);
+            return machine.result === null && retry !== undefined ? [retry] : [];
+          },
+        );
+        if (retries.length === 0) {
+          decide(true);
+          return;
+        }
+        // Restarting mid-retry drops the host's request, so it would read as failed after relaunch.
+        void Promise.all(retries).then(() => {
+          if (!decided) countDown();
+        });
+      }, delayMs);
+    };
     decideRestart = decide;
-    setUpdateEverythingRun(
-      (run) => run && { ...run, phase: "countdown", restartAt: Date.now() + delayMs },
-    );
+    countDown();
   });
 }
 
