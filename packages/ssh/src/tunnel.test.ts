@@ -99,6 +99,8 @@ function commandArgs(command: ChildProcess.Command): ReadonlyArray<string> {
   return command._tag === "StandardCommand" ? command.args.map(String) : [];
 }
 
+const windowsHost = HostProcess.Platform.defaultValue() === "win32";
+
 const ARCHIVE = { archiveVersion: "1.2.3-preview.20260911.4" } as const;
 
 // Emulates `t3 serve`: it takes the home owner lock at startup, then binds once a second server has tried the same home (or after 2s), so a concurrent launch always sees the home still unclaimed.
@@ -271,7 +273,7 @@ describe("ssh tunnel scripts", () => {
         [stateDir, 0o700],
         [NodePath.join(stateDir, "server.log"), 0o600],
       ] as const) {
-        assert.equal((yield* fs.stat(path)).mode & 0o777, mode, path);
+        if (!windowsHost) assert.equal((yield* fs.stat(path)).mode & 0o777, mode, path);
       }
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
@@ -298,7 +300,8 @@ describe("ssh tunnel scripts", () => {
     );
   });
 
-  it.each([
+  // Git for Windows' sh puts its own /usr/bin ahead of PATH, so a fake uname, tar or gzip is never found.
+  it.skipIf(windowsHost).each([
     { host: "Darwin x86_64", system: "Darwin", machine: "x86_64", downloads: false },
     { host: "Darwin arm64", system: "Darwin", machine: "arm64", downloads: true },
   ])(
@@ -388,67 +391,70 @@ describe("ssh tunnel scripts", () => {
     NodeChildProcess.spawnSync("sh", ["-c", 'command -v "$1"', "sh", "shasum"]).status === 0
       ? ["sha256sum", "shasum"]
       : ["sha256sum"];
-  it.each(checksumTools)("names missing gzip after verifying with %s", (checksum) => {
-    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ssh-runner-"));
-    try {
-      const bin = NodePath.join(root, "bin");
-      const release = NodePath.join(root, "release");
-      const home = NodePath.join(root, "home\ncache");
-      const archive = `t3-${ARCHIVE.archiveVersion}-linux-x64.tar.gz`;
-      NodeFS.mkdirSync(bin);
-      NodeFS.mkdirSync(home);
-      NodeFS.mkdirSync(NodePath.join(release, "t3"), { recursive: true });
-      NodeFS.writeFileSync(NodePath.join(release, "t3", "t3"), "#!/bin/sh\necho ok\n", {
-        mode: 0o755,
-      });
-      NodeChildProcess.execFileSync("tar", ["-czf", archive, "t3"], { cwd: release });
-      NodeChildProcess.execFileSync("sh", ["-c", `sha256sum ${archive} > SHA256SUMS`], {
-        cwd: release,
-      });
-      for (const tool of [
-        "sh",
-        "mkdir",
-        "mktemp",
-        "cat",
-        "rm",
-        "grep",
-        "cut",
-        checksum,
-        "tar",
-        "mv",
-      ]) {
-        NodeFS.symlinkSync(
-          NodeChildProcess.execFileSync("sh", ["-c", `command -v ${tool}`], {
-            encoding: "utf8",
-          }).trim(),
-          NodePath.join(bin, tool),
+  it.skipIf(windowsHost).each(checksumTools)(
+    "names missing gzip after verifying with %s",
+    (checksum) => {
+      const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ssh-runner-"));
+      try {
+        const bin = NodePath.join(root, "bin");
+        const release = NodePath.join(root, "release");
+        const home = NodePath.join(root, "home\ncache");
+        const archive = `t3-${ARCHIVE.archiveVersion}-linux-x64.tar.gz`;
+        NodeFS.mkdirSync(bin);
+        NodeFS.mkdirSync(home);
+        NodeFS.mkdirSync(NodePath.join(release, "t3"), { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(release, "t3", "t3"), "#!/bin/sh\necho ok\n", {
+          mode: 0o755,
+        });
+        NodeChildProcess.execFileSync("tar", ["-czf", archive, "t3"], { cwd: release });
+        NodeChildProcess.execFileSync("sh", ["-c", `sha256sum ${archive} > SHA256SUMS`], {
+          cwd: release,
+        });
+        for (const tool of [
+          "sh",
+          "mkdir",
+          "mktemp",
+          "cat",
+          "rm",
+          "grep",
+          "cut",
+          checksum,
+          "tar",
+          "mv",
+        ]) {
+          NodeFS.symlinkSync(
+            NodeChildProcess.execFileSync("sh", ["-c", `command -v ${tool}`], {
+              encoding: "utf8",
+            }).trim(),
+            NodePath.join(bin, tool),
+          );
+        }
+        NodeFS.writeFileSync(
+          NodePath.join(bin, "uname"),
+          '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac\n',
+          { mode: 0o755 },
         );
+        NodeFS.writeFileSync(
+          NodePath.join(bin, "curl"),
+          `#!/bin/sh\nfor last; do :; done\nfor a; do case "$a" in http*) src="${release}/\${a##*/}" ;; esac; done\nexec cat "$src" > "$last"\n`,
+          { mode: 0o755 },
+        );
+        const runner = NodePath.join(root, "run-t3.sh");
+        NodeFS.writeFileSync(runner, SshTunnel.buildRemoteT3RunnerScript(ARCHIVE));
+        const result = NodeChildProcess.spawnSync(NodePath.join(bin, "sh"), [runner, "--version"], {
+          encoding: "utf8",
+          env: { HOME: home, PATH: bin },
+        });
+        assert.notEqual(result.status, 0);
+        assert.match(result.stderr, /(missing|needs) gzip/);
+        assert.notInclude(result.stderr, "Cannot exec");
+      } finally {
+        NodeFS.rmSync(root, { recursive: true, force: true });
       }
-      NodeFS.writeFileSync(
-        NodePath.join(bin, "uname"),
-        '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac\n',
-        { mode: 0o755 },
-      );
-      NodeFS.writeFileSync(
-        NodePath.join(bin, "curl"),
-        `#!/bin/sh\nfor last; do :; done\nfor a; do case "$a" in http*) src="${release}/\${a##*/}" ;; esac; done\nexec cat "$src" > "$last"\n`,
-        { mode: 0o755 },
-      );
-      const runner = NodePath.join(root, "run-t3.sh");
-      NodeFS.writeFileSync(runner, SshTunnel.buildRemoteT3RunnerScript(ARCHIVE));
-      const result = NodeChildProcess.spawnSync(NodePath.join(bin, "sh"), [runner, "--version"], {
-        encoding: "utf8",
-        env: { HOME: home, PATH: bin },
-      });
-      assert.notEqual(result.status, 0);
-      assert.match(result.stderr, /(missing|needs) gzip/);
-      assert.notInclude(result.stderr, "Cannot exec");
-    } finally {
-      NodeFS.rmSync(root, { recursive: true, force: true });
-    }
-  });
+    },
+  );
 
-  it("names missing tar before downloading the release archive", () => {
+  it.skipIf(windowsHost)("names missing tar before downloading the release archive", () => {
     const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ssh-runner-"));
     try {
       const bin = NodePath.join(root, "bin");
@@ -1277,79 +1283,82 @@ describe("ssh tunnel scripts", () => {
     }),
   );
 
-  it.live("concurrent launches on one remote home record the server that owns it", () =>
-    // The second row's server never publishes server-runtime.json.
-    Effect.forEach([1_500, null, "wrapper"] as const, (variant) =>
-      Effect.gen(function* () {
-        const publishDelayMs = variant === "wrapper" ? 0 : variant;
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ssh-launch-" });
-        const serversFile = path.join(home, "servers");
-        yield* Effect.addFinalizer(() =>
-          fs.readFileString(serversFile).pipe(
-            Effect.map((pids) => {
-              for (const pid of pids.split("\n").filter(Boolean)) {
-                try {
-                  process.kill(Number(pid), "SIGKILL");
-                } catch {}
-              }
-            }),
-            Effect.ignore,
-          ),
-        );
-        const serverScript = path.join(home, "fake-t3.cjs");
-        yield* fs.writeFileString(serverScript, fakeT3Serve(publishDelayMs));
-        const wrapperScript = path.join(home, "wrapper.cjs");
-        yield* fs.writeFileString(
-          wrapperScript,
-          `const child = require("node:child_process").spawn(process.execPath, [${JSON.stringify(serverScript)}, ...process.argv.slice(2)], { stdio: "inherit" });
+  // An MSYS shell numbers its processes apart from Windows, so the recorded PID never matches process.pid.
+  it.live.skipIf(windowsHost)(
+    "concurrent launches on one remote home record the server that owns it",
+    () =>
+      // The second row's server never publishes server-runtime.json.
+      Effect.forEach([1_500, null, "wrapper"] as const, (variant) =>
+        Effect.gen(function* () {
+          const publishDelayMs = variant === "wrapper" ? 0 : variant;
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ssh-launch-" });
+          const serversFile = path.join(home, "servers");
+          yield* Effect.addFinalizer(() =>
+            fs.readFileString(serversFile).pipe(
+              Effect.map((pids) => {
+                for (const pid of pids.split("\n").filter(Boolean)) {
+                  try {
+                    process.kill(Number(pid), "SIGKILL");
+                  } catch {}
+                }
+              }),
+              Effect.ignore,
+            ),
+          );
+          const serverScript = path.join(home, "fake-t3.cjs");
+          yield* fs.writeFileString(serverScript, fakeT3Serve(publishDelayMs));
+          const wrapperScript = path.join(home, "wrapper.cjs");
+          yield* fs.writeFileString(
+            wrapperScript,
+            `const child = require("node:child_process").spawn(process.execPath, [${JSON.stringify(serverScript)}, ...process.argv.slice(2)], { stdio: "inherit" });
 child.on("exit", (code) => process.exit(code ?? 1));`,
-        );
-        // A launch that died holding the lock must not block or double-admit later ones.
-        const launchLock = path.join(home, ".t3", "ssh-launch", ".launch.lock");
-        yield* fs.makeDirectory(path.dirname(launchLock), { recursive: true });
-        yield* fs.writeFileString(launchLock, "999999999\n");
-        const targets = [
-          { alias: "devbox", hostname: "devbox", username: null, port: null },
-          { alias: "devbox-tailnet", hostname: "devbox-tailnet", username: null, port: null },
-        ];
-
-        const launches = yield* Effect.forEach(
-          targets,
-          (target) =>
-            SshTunnel.launchOrReuseRemoteServer(target, undefined, {
-              nodeScriptPath: variant === "wrapper" ? wrapperScript : serverScript,
-            }),
-          { concurrency: "unbounded" },
-        ).pipe(Effect.provide(localRemoteShellLayer(home)));
-
-        const ownerPid = Number(
-          yield* fs.readFileString(path.join(home, ".t3", "userdata", "server.lock")),
-        );
-        assert.sameMembers(
-          launches.map((launch) => launch.remoteServerKind),
-          ["managed", "external"],
-        );
-        assert.equal(launches[0]!.remotePort, launches[1]!.remotePort);
-        assert.deepEqual((yield* fs.readFileString(serversFile)).trim().split("\n"), [
-          String(ownerPid),
-        ]);
-        for (const [index, launch] of launches.entries()) {
-          if (launch.remoteServerKind !== "managed") continue;
-          const stateKey = yield* remoteStateKey(targets[index]!);
-          const recordedPid = yield* fs.readFileString(
-            path.join(home, ".t3", "ssh-launch", stateKey, "pid"),
           );
-          assert.equal(
-            Number(recordedPid.trim()),
-            ownerPid,
-            `${targets[index]!.alias} reported a managed server, but its recorded PID is not the server that owns the remote home`,
+          // A launch that died holding the lock must not block or double-admit later ones.
+          const launchLock = path.join(home, ".t3", "ssh-launch", ".launch.lock");
+          yield* fs.makeDirectory(path.dirname(launchLock), { recursive: true });
+          yield* fs.writeFileString(launchLock, "999999999\n");
+          const targets = [
+            { alias: "devbox", hostname: "devbox", username: null, port: null },
+            { alias: "devbox-tailnet", hostname: "devbox-tailnet", username: null, port: null },
+          ];
+
+          const launches = yield* Effect.forEach(
+            targets,
+            (target) =>
+              SshTunnel.launchOrReuseRemoteServer(target, undefined, {
+                nodeScriptPath: variant === "wrapper" ? wrapperScript : serverScript,
+              }),
+            { concurrency: "unbounded" },
+          ).pipe(Effect.provide(localRemoteShellLayer(home)));
+
+          const ownerPid = Number(
+            yield* fs.readFileString(path.join(home, ".t3", "userdata", "server.lock")),
           );
-        }
-        assert.isFalse(yield* fs.exists(launchLock));
-      }).pipe(Effect.scoped),
-    ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+          assert.sameMembers(
+            launches.map((launch) => launch.remoteServerKind),
+            ["managed", "external"],
+          );
+          assert.equal(launches[0]!.remotePort, launches[1]!.remotePort);
+          assert.deepEqual((yield* fs.readFileString(serversFile)).trim().split("\n"), [
+            String(ownerPid),
+          ]);
+          for (const [index, launch] of launches.entries()) {
+            if (launch.remoteServerKind !== "managed") continue;
+            const stateKey = yield* remoteStateKey(targets[index]!);
+            const recordedPid = yield* fs.readFileString(
+              path.join(home, ".t3", "ssh-launch", stateKey, "pid"),
+            );
+            assert.equal(
+              Number(recordedPid.trim()),
+              ownerPid,
+              `${targets[index]!.alias} reported a managed server, but its recorded PID is not the server that owns the remote home`,
+            );
+          }
+          assert.isFalse(yield* fs.exists(launchLock));
+        }).pipe(Effect.scoped),
+      ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 });
 
@@ -1683,7 +1692,6 @@ server.listen(Number(flag("--port") ?? 0), "127.0.0.1", () => {
 
 // Reuse decisions live in generated shell, so drive the real launch script in a temporary HOME.
 describe("archive launch script", () => {
-  const windowsHost = HostProcess.Platform.defaultValue() === "win32";
   const FAKE_T3 = `const fs = require("node:fs");
 const http = require("node:http");
 const net = require("node:net");
@@ -1896,7 +1904,8 @@ const canBind = (port) =>
   );
 });
 
-describe("SSH launch during desktop update", () => {
+// The harness drives the POSIX launcher through fake ps, kill and nohup under /bin/sh, which Git for Windows cannot emulate.
+describe.skipIf(windowsHost)("SSH launch during desktop update", () => {
   it.effect("archive launcher reuses the replacement without host Node", () =>
     Effect.gen(function* () {
       const script = yield* captureLauncherFor({ archiveVersion: "1.2.3" });

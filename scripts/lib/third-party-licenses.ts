@@ -742,7 +742,7 @@ async function readPackageNoticeText(packageRoot: string): Promise<string | null
     const isLicenseDirectory = NodePath.basename(directory).toLowerCase() === "licenses";
     await Promise.all(
       directoryEntries.map(async (entry) => {
-        const relativePath = NodePath.join(directory, entry.name);
+        const relativePath = NodePath.posix.join(directory, entry.name);
         if (
           entry.isFile() &&
           (isNoticeTextFile(entry.name) ||

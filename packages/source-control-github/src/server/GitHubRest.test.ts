@@ -144,7 +144,11 @@ describe("GitHubRest", () => {
         (directory) =>
           Effect.promise(() => NodeFSP.rm(directory, { recursive: true, force: true })),
       );
-      const socketPath = NodePath.join(directory, "api.sock");
+      // Node can only listen on a named pipe on Windows, and the agent dials one through the same socketPath option.
+      const socketPath =
+        HostProcess.Platform.defaultValue() === "win32"
+          ? `\\\\.\\pipe\\${NodePath.basename(directory)}-api`
+          : NodePath.join(directory, "api.sock");
       const requests: Array<{
         method: string | undefined;
         path: string | undefined;
