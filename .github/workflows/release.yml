@@ -257,15 +257,16 @@ jobs:
             arch: arm64
             rust_target: aarch64-unknown-linux-gnu
             launch_check: false
+          # Apple Speech needs the macOS 26 SDK; x64 cross-builds there because Intel runners stop at macOS 15.
           - label: macOS arm64
-            runner: macos-15
+            runner: macos-26
             platform: mac
             target: dmg
             arch: arm64
             rust_target: aarch64-apple-darwin
             launch_check: true
           - label: macOS x64
-            runner: macos-15-intel
+            runner: macos-26
             platform: mac
             target: dmg
             arch: x64
@@ -364,6 +365,11 @@ jobs:
             args+=(--wsl-runtime "$(cygpath -m "$PWD/${wsl_archives[0]}")")
           fi
           vp run dist:desktop:artifact "${args[@]}"
+
+      - name: List the Windows payload that failed validation
+        if: failure() && runner.os == 'Windows'
+        shell: bash
+        run: find release -path '*unpacked*' -type f | sort
 
       - name: Launch check
         if: matrix.launch_check
