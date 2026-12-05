@@ -20,7 +20,7 @@ const signedEnv = {
 
 type NotaryReply = { readonly exitCode: number; readonly stdout?: string };
 
-/** Stands in for `xcrun notarytool`, codesign and ditto; records each invocation. */
+// Stands in for `xcrun notarytool`, codesign and ditto; records each invocation.
 function stubSpawner(notary: (subcommand: string) => NotaryReply) {
   const calls: Array<ReadonlyArray<string>> = [];
   const spawner = ChildProcessSpawner.make((command) => {

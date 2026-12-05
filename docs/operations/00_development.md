@@ -69,7 +69,7 @@ Restart `vp run dev --share` and open its printed pairing URL once per browser p
 
 ## Desktop artifacts
 
-Unsigned local builds write to `release/`:
+Local builds need no signing env and write unsigned artifacts to `release/`:
 
 ```sh
 vp run dist:desktop:dmg
@@ -78,7 +78,7 @@ vp run dist:desktop:win
 # Linux ARM64: vp run dist:desktop:artifact --platform linux --target AppImage --arch arm64
 ```
 
-Run `vp run dist:desktop:artifact --help` for `--arch`, `--signed`, and `--keep-stage`.
+Run `vp run dist:desktop:artifact --help` for `--arch` and `--keep-stage`.
 
 ### Linux AppImage prerequisites
 
@@ -111,4 +111,4 @@ Install Rust, Python 3, and Visual Studio Build Tools (**Desktop development wit
 rustup target add x86_64-pc-windows-msvc   # or aarch64-pc-windows-msvc
 ```
 
-WSL support also requires passing the Linux CLI archive via `--wsl-runtime`; see [release runbook](./03_release.md#windows-payload-topology-and-update-validation). For signing and macOS passkeys, see [release](./03_release.md) and [Connect setup](./02_connect-setup.md#desktop-passkeys).
+WSL support also requires passing the Linux CLI archive via `--wsl-runtime`; see [release runbook](./03_release.md#windows-payload-topology-and-update-validation). For signing and macOS passkeys, see [release](./03_release.md#desktop-build-and-signing).

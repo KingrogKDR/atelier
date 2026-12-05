@@ -49,15 +49,15 @@ Windows packages the bundled server and its unpacked native modules in `resource
 
 Configure `t3` on npm with GitHub Actions Trusted Publishing for `.github/workflows/release.yml` (the workflow publishes only the `t3` launcher tarball via `npm publish --provenance`). Set the publisher's environment to `production`, which `publish_cli` declares.
 
-### Apple signing and notarization (macOS)
+## Desktop build and signing
 
-- **Secrets:** `CSC_LINK` (base64 `.p12`), `CSC_KEY_PASSWORD`, `APPLE_API_KEY` (raw `.p8`), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, `MACOS_PROVISIONING_PROFILE` (base64 profile for `com.t3tools.t3code` with Associated Domains).
-- **Variables:** `APPLE_TEAM_ID`, optional `CLERK_PASSKEY_RP_DOMAINS`.
-- The packager only enables passkey entitlements (`keychain-access-groups`, `com.apple.developer.web-browser.public-key-credential`) present in the provisioning profile; regenerate and re-upload `MACOS_PROVISIONING_PROFILE` after Apple approves managed capabilities. Complete Clerk AASA setup per [Connect setup](./02_connect-setup.md#desktop-passkeys).
+`vp run dist:desktop:artifact` runs natively on Linux, macOS and Windows. Without signing env it produces unsigned artifacts and never fails; Linux builds an AppImage by default and is never signed. Signing is detected from env:
 
-### Azure Trusted Signing (Windows)
+- **macOS:** signs when `CSC_LINK` (base64 `.p12`) and `CSC_KEY_PASSWORD` are set, and notarizes when `APPLE_API_KEY` (raw `.p8`), `APPLE_API_KEY_ID` and `APPLE_API_ISSUER` are also set.
+- **Windows:** signs through electron-builder's signtool when `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` are set.
+- **macOS passkeys (optional):** the in-app browser's passkey entitlements need `T3CODE_APPLE_TEAM_ID`, `T3CODE_MACOS_PROVISIONING_PROFILE` and `T3CODE_MAC_PASSKEY_RP_DOMAINS`. The packager only enables entitlements the provisioning profile grants.
 
-Set secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TRUSTED_SIGNING_ENDPOINT`, `AZURE_TRUSTED_SIGNING_ACCOUNT_NAME`, `AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME`, and `AZURE_TRUSTED_SIGNING_PUBLISHER_NAME` with an Entra service principal granted Trusted Signing permissions.
+The standalone CLI archive follows the same rule. The Windows `t3.exe` ships unsigned. On macOS it is signed ad hoc, or with the Developer ID identity in `T3CODE_CLI_MAC_SIGN_IDENTITY`, and notarized only when `APPLE_API_KEY*` is set.
 
 ## Ongoing stable release checklist
 

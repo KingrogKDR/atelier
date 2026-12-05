@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Runtime archives must run without host Node, npm, or compilers. */
+// Runtime archives must run without host Node, npm, or compilers.
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Config from "effect/Config";
@@ -29,7 +29,6 @@ import {
 } from "./build-desktop-artifact.ts";
 import { assertLinuxArm64PageCompatibility } from "./lib/linux-arm64-sea.ts";
 import { selectCliRuntimeExternalDependencies } from "./lib/cli-external-packages.ts";
-import { signWithJsign } from "./lib/windows-jsign.ts";
 import { windowsSystemTar } from "./lib/windows-tar.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
 
@@ -131,7 +130,7 @@ const requireInput = Effect.fn("requireInput")(function* (inputPath: string, hin
   }
 });
 
-/** Installed runtimes cannot rely on pnpm's store layout surviving archival. */
+// Installed runtimes cannot rely on pnpm's store layout surviving archival.
 const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (input: {
   readonly repoRoot: string;
   readonly stageDir: string;
@@ -261,7 +260,7 @@ const stageWebClient = Effect.fn("stageWebClient")(function* (source: string, ta
   }
 });
 
-/** Node links libatomic.so.1, which Ubuntu server and container images lack, so t3 carries its own. */
+// Node links libatomic.so.1, which Ubuntu server and container images lack, so t3 carries its own.
 const bundleLinuxLibatomic = Effect.fn("bundleLinuxLibatomic")(function* (input: {
   readonly repoRoot: string;
   readonly contentDir: string;
@@ -348,7 +347,6 @@ const NotarySubmission = Schema.Struct({
 const rejectedNotaryStatuses: ReadonlySet<string> = new Set(["Invalid", "Rejected"]);
 const decodeNotarySubmission = Schema.decodeEffect(Schema.fromJsonString(NotarySubmission));
 
-/** Notarization runs only for a Developer ID identity with all three App Store Connect key values. */
 const resolveNotaryCredentials = Effect.fn("resolveNotaryCredentials")(function* () {
   const signing = yield* MacSigningConfig;
   const identity = Option.getOrUndefined(signing.identity)?.trim() || "-";
@@ -411,7 +409,7 @@ const requireAccepted = Effect.fn("requireAccepted")(function* (
   yield* Effect.log(`[cli-archive] Notarized t3 (${submission.id}).`);
 });
 
-/** Apple Silicon requires signed binaries; notarization's hardened runtime also requires every native addon signed. */
+// Apple Silicon requires signed binaries; notarization's hardened runtime also requires every native addon signed.
 export const signMacArchiveContents = Effect.fn("signMacArchiveContents")(function* (input: {
   readonly repoRoot: string;
   readonly contentDir: string;
@@ -480,7 +478,6 @@ export const signMacArchiveContents = Effect.fn("signMacArchiveContents")(functi
   );
 });
 
-/** Publication gate for a deferred submission: fails unless Apple accepted it. */
 export const awaitCliNotarization = Effect.fn("awaitCliNotarization")(function* (
   submissionFile: string,
 ) {
@@ -507,15 +504,7 @@ export const awaitCliNotarization = Effect.fn("awaitCliNotarization")(function* 
   yield* requireAccepted(yield* notarytool(["wait", id], credentials.value));
 });
 
-const WindowsSigningConfig = Config.all({
-  endpoint: Config.String("AZURE_TRUSTED_SIGNING_ENDPOINT").pipe(Config.option),
-  accountName: Config.String("AZURE_TRUSTED_SIGNING_ACCOUNT_NAME").pipe(Config.option),
-  certificateProfileName: Config.String("AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME").pipe(
-    Config.option,
-  ),
-});
-
-/** Node's Windows --build-sea leaves a stale Authenticode offset pointing into rebuilt resources instead of certificates. */
+// Node's Windows --build-sea leaves a stale Authenticode offset pointing into rebuilt resources instead of certificates.
 const stripStaleAuthenticodeEntry = Effect.fn("stripStaleAuthenticodeEntry")(function* (
   executablePath: string,
 ) {
@@ -537,7 +526,6 @@ const stripStaleAuthenticodeEntry = Effect.fn("stripStaleAuthenticodeEntry")(fun
   const size = view.getUint32(securityEntry + 4, true);
   if (offset === 0 && size === 0) return;
   if (offset + size === bytes.byteLength) {
-    // Let signtool replace intact certificate tables ending at EOF.
     return;
   }
   view.setUint32(securityEntry, 0, true);
@@ -546,42 +534,6 @@ const stripStaleAuthenticodeEntry = Effect.fn("stripStaleAuthenticodeEntry")(fun
   yield* Effect.log(
     `[cli-archive] Cleared the stale Authenticode entry (offset ${String(offset)}, size ${String(size)}) left by --build-sea.`,
   );
-});
-
-const signWindowsExecutable = Effect.fn("signWindowsExecutable")(function* (
-  executablePath: string,
-) {
-  const signing = yield* WindowsSigningConfig;
-  const endpoint = Option.getOrUndefined(signing.endpoint);
-  const accountName = Option.getOrUndefined(signing.accountName);
-  const profile = Option.getOrUndefined(signing.certificateProfileName);
-  if (!endpoint || !accountName || !profile) {
-    yield* Effect.log("[cli-archive] Windows signing disabled (missing Azure Trusted Signing).");
-    return;
-  }
-  yield* stripStaleAuthenticodeEntry(executablePath);
-  if ((yield* HostProcess.Platform) !== "win32") {
-    yield* signWithJsign(executablePath);
-    yield* Effect.log("[cli-archive] Signed t3.exe (Azure Trusted Signing via jsign).");
-    return;
-  }
-  const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
-  const script = [
-    "$ErrorActionPreference = 'Stop';",
-    "Invoke-TrustedSigning",
-    `-Endpoint ${quote(endpoint)}`,
-    `-CodeSigningAccountName ${quote(accountName)}`,
-    `-CertificateProfileName ${quote(profile)}`,
-    "-FileDigest 'SHA256'",
-    "-TimestampRfc3161 'http://timestamp.acs.microsoft.com'",
-    "-TimestampDigest 'SHA256'",
-    `-Files ${quote(executablePath)}`,
-  ].join(" ");
-  yield* runCommand(
-    ChildProcess.make("pwsh", ["-NoProfile", "-NonInteractive", "-Command", script]),
-    "Invoke-TrustedSigning t3.exe",
-  );
-  yield* Effect.log("[cli-archive] Signed t3.exe (Azure Trusted Signing).");
 });
 
 const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
@@ -664,7 +616,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
       notarySubmissionFile: input.notarySubmissionFile,
     });
   } else if (input.platform === "win") {
-    yield* signWindowsExecutable(executablePath);
+    yield* stripStaleAuthenticodeEntry(executablePath);
   }
   if (input.platform !== "win") {
     yield* fs.chmod(executablePath, 0o755);
@@ -684,9 +636,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
       "zip",
     );
   } else if (input.platform === "win") {
-    // Windows ships bsdtar, which writes zip natively. Name it by path: under
-    // the Git Bash shell CI uses, a bare `tar` is GNU tar, which neither
-    // writes zip nor accepts a drive-letter path.
+    // Name bsdtar by path: under Git Bash a bare `tar` is GNU tar, which cannot write zip.
     yield* runCommand(
       ChildProcess.make(windowsSystemTar(), ["-a", "-c", "-f", archivePath, "-C", stageRoot, stem]),
       "tar (zip)",
