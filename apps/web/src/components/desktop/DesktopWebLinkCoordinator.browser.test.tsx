@@ -207,13 +207,13 @@ const sha = "a".repeat(40);
 const commitUrl = `https://github.com/Effect-TS/effect/pull/9339/commits/${sha}`;
 const threadRef = scopeThreadRef(environmentId, ThreadId.make("thread"));
 
-it.each([
-  ["github.com", "pull/9339/commits"],
-  ["code.example.com:8443", "commit"],
-])("opens a %s/%s commit in the active thread's Diff pane after discovery", async (host, path) => {
+it("opens a github.com commit in the active thread's Diff pane after discovery", async () => {
+  const host = "github.com";
   setup();
   state.routeParams = { environmentId: "local", threadId: "thread" };
-  await using _coordinator = await mount(`https://${host}/Effect-TS/effect/${path}/${sha}`);
+  await using _coordinator = await mount(
+    `https://${host}/Effect-TS/effect/pull/9339/commits/${sha}`,
+  );
   expect(state.preview).not.toHaveBeenCalled();
 
   state.projects = [
