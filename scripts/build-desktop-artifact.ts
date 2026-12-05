@@ -3169,7 +3169,7 @@ export const verifyWindowsPrimaryFffNativeLoad = Effect.fn(
   );
 });
 
-// The fff probe and bundle self-check need a native host; a cross build defers them to scripts/verify-windows-desktop-artifact.ts.
+// The fff probe and bundle self-check need a native host, so a cross build skips them.
 export const verifyWindowsPackagedRuntime = Effect.fn(
   "desktopArtifact.verifyWindowsPackagedRuntime",
 )(function* (input: {

@@ -397,31 +397,15 @@ const notarytool = Effect.fn("notarytool")(function* (
   return submission.value;
 }, Effect.scoped);
 
-const requireAccepted = Effect.fn("requireAccepted")(function* (
-  submission: typeof NotarySubmission.Type,
-) {
-  if (submission.status !== "Accepted") {
-    return yield* new CliArchiveNotarizationRejectedError({
-      submissionId: submission.id,
-      status: submission.status ?? "without a status",
-    });
-  }
-  yield* Effect.log(`[cli-archive] Notarized t3 (${submission.id}).`);
-});
-
 // Apple Silicon requires signed binaries; notarization's hardened runtime also requires every native addon signed.
 export const signMacArchiveContents = Effect.fn("signMacArchiveContents")(function* (input: {
   readonly repoRoot: string;
   readonly contentDir: string;
   readonly executablePath: string;
-  readonly notarySubmissionFile: Option.Option<string>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const { identity, credentials } = yield* resolveNotaryCredentials();
-  const deferred = Option.getOrUndefined(input.notarySubmissionFile);
-  // A stale id would let await-notarization approve bytes from an earlier build.
-  if (deferred !== undefined) yield* fs.remove(deferred, { force: true });
 
   const entitlements = path.join(input.repoRoot, "apps/server/resources/cli-entitlements.plist");
   const libraries = (yield* fs.readDirectory(input.contentDir, { recursive: true }))
@@ -463,45 +447,16 @@ export const signMacArchiveContents = Effect.fn("signMacArchiveContents")(functi
     ChildProcess.make("ditto", ["-c", "-k", "--keepParent", input.executablePath, notarizeZip]),
     "ditto (notarization zip)",
   );
-  const submission = yield* notarytool(
-    ["submit", notarizeZip, ...(deferred === undefined ? ["--wait"] : [])],
-    credentials.value,
-  ).pipe(Effect.ensuring(fs.remove(notarizeZip, { force: true }).pipe(Effect.ignore)));
-  if (deferred === undefined) {
-    yield* requireAccepted(submission);
-    return;
-  }
-  // The ticket lives with Apple, not in the archive, so the archive bytes are final before approval.
-  yield* fs.writeFileString(deferred, submission.id);
-  yield* Effect.log(
-    `[cli-archive] Submitted t3 for notarization (${submission.id}). Run await-notarization before publishing.`,
+  const submission = yield* notarytool(["submit", notarizeZip, "--wait"], credentials.value).pipe(
+    Effect.ensuring(fs.remove(notarizeZip, { force: true }).pipe(Effect.ignore)),
   );
-});
-
-export const awaitCliNotarization = Effect.fn("awaitCliNotarization")(function* (
-  submissionFile: string,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const { credentials } = yield* resolveNotaryCredentials();
-  const submitted = yield* fs.exists(submissionFile);
-  if (Option.isNone(credentials)) {
-    if (submitted) {
-      return yield* new CliArchiveInputMissingError({
-        inputPath: "T3CODE_CLI_MAC_SIGN_IDENTITY and APPLE_API_KEY*",
-        hint: `${submissionFile} names a submission, but its credentials are not set.`,
-      });
-    }
-    yield* Effect.log("[cli-archive] No notarization to await (signing or APPLE_API_KEY* unset).");
-    return;
-  }
-  if (!submitted) {
-    return yield* new CliArchiveInputMissingError({
-      inputPath: submissionFile,
-      hint: "Notarization is configured, but build-cli-archive recorded no submission.",
+  if (submission.status !== "Accepted") {
+    return yield* new CliArchiveNotarizationRejectedError({
+      submissionId: submission.id,
+      status: submission.status ?? "without a status",
     });
   }
-  const id = (yield* fs.readFileString(submissionFile)).trim();
-  yield* requireAccepted(yield* notarytool(["wait", id], credentials.value));
+  yield* Effect.log(`[cli-archive] Notarized t3 (${submission.id}).`);
 });
 
 // Node's Windows --build-sea leaves a stale Authenticode offset pointing into rebuilt resources instead of certificates.
@@ -542,7 +497,6 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   readonly version: string;
   readonly outputDir: string;
   readonly resourceMonitorDir: Option.Option<string>;
-  readonly notarySubmissionFile: Option.Option<string>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -613,7 +567,6 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
       repoRoot,
       contentDir,
       executablePath,
-      notarySubmissionFile: input.notarySubmissionFile,
     });
   } else if (input.platform === "win") {
     yield* stripStaleAuthenticodeEntry(executablePath);
@@ -675,28 +628,9 @@ const command = Command.make(
       ),
       Flag.optional,
     ),
-    notarySubmissionFile: Flag.String("notary-submission-file").pipe(
-      Flag.withDescription(
-        "macOS: submit for notarization without waiting and write the submission id here. Publish only after await-notarization succeeds.",
-      ),
-      Flag.optional,
-    ),
   },
   (input) => buildCliArchive(input).pipe(Effect.scoped),
-).pipe(
-  Command.withDescription("Package the t3 single-executable into a per-platform archive."),
-  Command.withSubcommands([
-    Command.make(
-      "await-notarization",
-      { submissionFile: Flag.String("submission-file") },
-      (input) => awaitCliNotarization(input.submissionFile),
-    ).pipe(
-      Command.withDescription(
-        "Wait for a --notary-submission-file submission; fail unless Accepted.",
-      ),
-    ),
-  ]),
-);
+).pipe(Command.withDescription("Package the t3 single-executable into a per-platform archive."));
 
 if (import.meta.main) {
   Command.run(command, { version: "0.0.0" }).pipe(
