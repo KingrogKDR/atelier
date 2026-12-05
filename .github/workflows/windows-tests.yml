@@ -72,7 +72,22 @@ jobs:
           $package = '${{ inputs.package }}'
           $files = '${{ inputs.files }}'
           if ($package -eq '') {
-            vp run --parallel --concurrency-limit 4 --filter '!t3' --filter '!@t3tools/monorepo' test
+            # vp run stops at the first failing package; run each so one run lists every failure.
+            $failed = @()
+            $manifests = Get-Item apps/*/package.json, packages/*/package.json, evals/package.json, oxlint-plugin-t3code/package.json, scripts/package.json |
+              Where-Object { (Get-Content $_ -Raw | ConvertFrom-Json).scripts.test }
+            foreach ($manifest in $manifests) {
+              $relative = [IO.Path]::GetRelativePath($PWD, $manifest.DirectoryName).Replace('\', '/')
+              if ($relative -eq 'apps/server') { continue }
+              Write-Host "::group::$relative"
+              vp run --filter "./$relative" test
+              if ($LASTEXITCODE -ne 0) { $failed += $relative }
+              Write-Host "::endgroup::"
+            }
+            if ($failed.Count -gt 0) {
+              Write-Host "Failed packages: $($failed -join ', ')"
+              exit 1
+            }
           } elseif ($files -eq '') {
             vp run --filter "./$package" test
           } else {
