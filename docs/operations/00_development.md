@@ -69,12 +69,10 @@ Restart `vp run dev --share` and open its printed pairing URL once per browser p
 
 ## Desktop artifacts
 
-Local builds need no signing env and write unsigned artifacts to `release/`:
+Atelier ships Linux AppImages only. Local builds write unsigned artifacts to `release/`:
 
 ```sh
-vp run dist:desktop:dmg
 vp run dist:desktop:linux
-vp run dist:desktop:win
 # Linux ARM64: vp run dist:desktop:artifact --platform linux --target AppImage --arch arm64
 ```
 
@@ -94,21 +92,3 @@ sudo dnf install gcc gcc-c++ make libsecret-devel pkgconf-pkg-config ImageMagick
 # Arch
 sudo pacman -S base-devel libsecret pkgconf imagemagick gtk3 nss alsa-lib mesa
 ```
-
-### macOS DMG prerequisites
-
-Install Xcode Command Line Tools (`xcode-select --install`) and Rust. For cross-arch/universal builds:
-
-```sh
-rustup target add aarch64-apple-darwin x86_64-apple-darwin
-```
-
-### Windows installer prerequisites
-
-Install Rust, Python 3, and Visual Studio Build Tools (**Desktop development with C++**, Windows SDK, MSVC build tools, Spectre-mitigated libraries), then add the Rust target:
-
-```powershell
-rustup target add x86_64-pc-windows-msvc   # or aarch64-pc-windows-msvc
-```
-
-WSL support also requires passing the Linux CLI archive via `--wsl-runtime`; see [release runbook](./03_release.md#windows-payload-topology-and-update-validation). For signing and macOS passkeys, see [release](./03_release.md#desktop-build-and-signing).
