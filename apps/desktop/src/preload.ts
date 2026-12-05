@@ -330,6 +330,11 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   setUpdateChannel: (channel, minimumVersion) =>
     ipcRenderer.invoke(IpcChannels.UPDATE_SET_CHANNEL_CHANNEL, { channel, minimumVersion }),
   checkForUpdate: () => ipcRenderer.invoke(IpcChannels.UPDATE_CHECK_CHANNEL),
+  requestUpdateConfirmation: () =>
+    ipcRenderer.invoke(IpcChannels.UPDATE_REQUEST_CONFIRMATION_CHANNEL),
+  cancelUpdateConfirmation: () =>
+    ipcRenderer.invoke(IpcChannels.UPDATE_CANCEL_CONFIRMATION_CHANNEL),
+  dismissUpdate: () => ipcRenderer.invoke(IpcChannels.UPDATE_DISMISS_CHANNEL),
   downloadUpdate: () => ipcRenderer.invoke(IpcChannels.UPDATE_DOWNLOAD_CHANNEL),
   installUpdate: (expectedVersion) =>
     ipcRenderer.invoke(IpcChannels.UPDATE_INSTALL_CHANNEL, expectedVersion),

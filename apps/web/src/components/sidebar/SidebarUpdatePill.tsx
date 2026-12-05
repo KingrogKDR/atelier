@@ -1,7 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import { type DesktopBridge, type DesktopUpdateState } from "@t3tools/contracts";
-import { TriangleAlertIcon } from "lucide-react";
+import { TriangleAlertIcon, XIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -31,6 +31,7 @@ import {
 import { showDesktopUpdateDownloadedToast } from "../desktopUpdate.toast";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
+import { Button } from "../ui/button";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SidebarMenuItem } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -106,7 +107,7 @@ function resolveSidebarUpdatePresentation({
           ? "everything"
           : action === "install"
             ? "downloaded"
-            : action === "download"
+            : action === "download" || action === "confirming"
               ? "available"
               : "idle";
 
@@ -149,10 +150,16 @@ export async function downloadLocalUpdate(
   bridge: DesktopBridge,
   {
     notifyDownloaded,
+    requestConfirmation = false,
     reportError = toastUpdateError,
-  }: { readonly notifyDownloaded: boolean; readonly reportError?: ReportLocalUpdateError },
+  }: {
+    readonly notifyDownloaded: boolean;
+    readonly requestConfirmation?: boolean;
+    readonly reportError?: ReportLocalUpdateError;
+  },
 ): Promise<boolean> {
   try {
+    if (requestConfirmation) await bridge.requestUpdateConfirmation();
     const result = await bridge.downloadUpdate();
     if (result.completed && notifyDownloaded) {
       showDesktopUpdateDownloadedToast(bridge, result.state);
@@ -168,6 +175,17 @@ export async function downloadLocalUpdate(
       thrownErrorMessage(error, m) ?? m(msg("An unexpected error occurred.")),
     );
     return false;
+  }
+}
+
+export async function requestLocalUpdateConfirmation(bridge: DesktopBridge): Promise<void> {
+  try {
+    await bridge.requestUpdateConfirmation();
+  } catch (error) {
+    toastUpdateError(
+      m(msg("Could not start update download")),
+      thrownErrorMessage(error, m) ?? m(msg("An unexpected error occurred.")),
+    );
   }
 }
 
@@ -235,13 +253,14 @@ function SidebarUpdateControl() {
     }
   }
 
-  const action = state ? resolveDesktopUpdateButtonAction(state) : "none";
+  const action = state && !state.dismissed ? resolveDesktopUpdateButtonAction(state) : "none";
   const isDownloading = state?.status === "downloading";
+  const isConfirming = state?.status === "confirming";
   const localUpdateVersion =
     state && action !== "none" ? getDesktopUpdateDownloadedVersion(state) : null;
   const everything = useUpdateEverything(localUpdateVersion);
   const checkProviderUpdates = useCheckProviderUpdates();
-  const runsEverything = everything.hasUpdates && !isDownloading;
+  const runsEverything = everything.hasUpdates && !isDownloading && !isConfirming;
   const run = useUpdateEverythingRun();
   const isRunningEverything = run !== null;
   const showCheckIcon = shouldShowDesktopUpdateCheckIcon({
@@ -305,9 +324,7 @@ function SidebarUpdateControl() {
     setIsActionPending(true);
 
     if (action === "download") {
-      void downloadLocalUpdate(bridge, { notifyDownloaded: true }).finally(() =>
-        setIsActionPending(false),
-      );
+      void requestLocalUpdateConfirmation(bridge).finally(() => setIsActionPending(false));
       return;
     }
 
@@ -379,7 +396,11 @@ function SidebarUpdateControl() {
         ...(bridge && action === "download"
           ? {
               downloadLocal: (reportError) =>
-                downloadLocalUpdate(bridge, { notifyDownloaded: false, reportError }),
+                downloadLocalUpdate(bridge, {
+                  notifyDownloaded: false,
+                  requestConfirmation: true,
+                  reportError,
+                }),
             }
           : {}),
         ...(bridge && action !== "none"
@@ -429,6 +450,7 @@ function SidebarUpdateControl() {
       rows={everything.rows}
       restarts={everything.restarts}
       checking={providerCheck === "dialog"}
+      localUpdate={action === "download" ? state : null}
       onConfirm={() => void runEverything()}
     />
   );
@@ -521,7 +543,7 @@ function SidebarUpdateControl() {
   );
 
   return (
-    <SidebarMenuItem className="ml-auto shrink-0">
+    <SidebarMenuItem className="group/update-pill relative ml-auto shrink-0">
       <Popover
         handle={releaseNotesPopoverHandle}
         open={releaseNotesOpen && showReleaseNotesPopover}
@@ -597,6 +619,18 @@ function SidebarUpdateControl() {
           </PopoverPopup>
         ) : null}
       </Popover>
+      {state?.status === "available" && !state.dismissed && !runsEverything ? (
+        <span className="absolute -top-1 -right-1 rounded-full bg-sidebar-control-surface opacity-0 transition-opacity group-hover/update-pill:opacity-100 focus-within:opacity-100">
+          <Button
+            aria-label={gt("Dismiss update")}
+            size="icon-tiny"
+            variant="ghost"
+            onClick={() => void window.desktopBridge?.dismissUpdate()}
+          >
+            <XIcon />
+          </Button>
+        </span>
+      ) : null}
       {confirmDialog}
     </SidebarMenuItem>
   );

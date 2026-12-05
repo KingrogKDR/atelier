@@ -57,7 +57,11 @@ import {
   reduceDesktopUpdateStateOnInstallFailure,
   reduceDesktopUpdateStateOnNoUpdate,
   reduceDesktopUpdateStateOnUpdateAvailable,
+  reduceDesktopUpdateStateOnUpdateConfirmationCancelled,
+  reduceDesktopUpdateStateOnUpdateConfirmationRequested,
+  reduceDesktopUpdateStateOnUpdateDismissed,
   resolveNotAppliedInstallVersion,
+  withoutDismissed,
 } from "./updateMachine.ts";
 
 const CHANNEL_CHANGE_RETRY_DELAY = Duration.seconds(1);
@@ -208,16 +212,17 @@ export class DesktopUpdates extends Context.Service<
     readonly emitState: Effect.Effect<void>;
     readonly disabledReason: Effect.Effect<Option.Option<string>>;
     readonly configure: Effect.Effect<void, never, Scope.Scope>;
-    /** `minimumVersion` is a track switch's checked release; nothing older is offered after. */
     readonly setChannel: (
       channel: DesktopUpdateChannel,
       options?: { readonly minimumVersion?: string | undefined },
     ) => Effect.Effect<DesktopUpdateState, DesktopUpdateSetChannelError>;
-    /** `allowDowngrade` is for a guarded track switch, which checked that older release. */
     readonly check: (
       reason: string,
       options?: { readonly allowDowngrade?: boolean },
     ) => Effect.Effect<DesktopUpdateCheckResult>;
+    readonly requestConfirmation: Effect.Effect<DesktopUpdateState>;
+    readonly cancelConfirmation: Effect.Effect<DesktopUpdateState>;
+    readonly dismiss: Effect.Effect<DesktopUpdateState>;
     readonly download: Effect.Effect<DesktopUpdateActionResult>;
     readonly install: Effect.Effect<DesktopUpdateActionResult>;
     readonly installPrepared: (
@@ -324,7 +329,9 @@ function getCanRetryFromState(state: DesktopUpdateState): boolean {
 }
 
 function isOffered(state: DesktopUpdateState): boolean {
-  return state.status === "available" || state.status === "downloaded";
+  return (
+    state.status === "available" || state.status === "confirming" || state.status === "downloaded"
+  );
 }
 
 function shouldBroadcastDownloadProgress(
@@ -595,7 +602,7 @@ export const make = Effect.gen(function* () {
     const state = yield* Ref.get(updateStateRef);
     // A configured updater is disabled only by a channel the managed policy blocks.
     if (state.status === "disabled") return false;
-    if (state.status === "downloading") {
+    if (state.status === "downloading" || state.status === "confirming") {
       yield* logUpdaterInfo("skipping update check while update is active", {
         reason,
         status: state.status,
@@ -609,6 +616,8 @@ export const make = Effect.gen(function* () {
       // An offer stays on screen while re-checking, so finding it again changes nothing.
       if (!isOffered(state)) {
         yield* setState(reduceDesktopUpdateStateOnCheckStart(state, yield* currentIsoTimestamp));
+      } else if (state.dismissed) {
+        yield* setState(withoutDismissed(state));
       }
       yield* logUpdaterInfo("checking for updates", { reason });
 
@@ -649,7 +658,7 @@ export const make = Effect.gen(function* () {
       admitAfterCheck(
         Effect.gen(function* () {
           const state = yield* Ref.get(updateStateRef);
-          if (!(yield* Ref.get(updaterConfiguredRef)) || state.status !== "available") {
+          if (!(yield* Ref.get(updaterConfiguredRef)) || state.status !== "confirming") {
             return "refused" as const;
           }
           const activeAction = yield* Ref.get(activeUpdateActionRef);
@@ -688,7 +697,8 @@ export const make = Effect.gen(function* () {
         );
       }
       state = yield* Ref.get(updateStateRef);
-      if (state.status !== "available") {
+      // A refreshed feed that offers another release returns to `available`: the user confirmed this one.
+      if (state.status !== "confirming") {
         return { accepted: true, completed: false };
       }
       yield* setState(reduceDesktopUpdateStateOnDownloadStart(state));
@@ -716,9 +726,11 @@ export const make = Effect.gen(function* () {
         ),
       }),
       Effect.onInterrupt(() =>
-        updateState((current) => (current.status === "downloading" ? state : current)).pipe(
-          Effect.asVoid,
-        ),
+        updateState((current) =>
+          current.status === "downloading"
+            ? reduceDesktopUpdateStateOnUpdateConfirmationCancelled(state)
+            : current,
+        ).pipe(Effect.asVoid),
       ),
       Effect.catchCause((cause) => {
         if (Cause.hasInterruptsOnly(cause)) {
@@ -1019,6 +1031,7 @@ export const make = Effect.gen(function* () {
         version: retainedVersion,
       });
       yield* updateState(reduceDesktopUpdateStateOnDownloadLost);
+      yield* updateState(reduceDesktopUpdateStateOnUpdateConfirmationRequested);
       const download = yield* downloadAvailableUpdate(true);
       if (!download.completed) {
         return {
@@ -1030,37 +1043,6 @@ export const make = Effect.gen(function* () {
       }
       if (expectedVersion !== undefined) {
         installVersion = (yield* Ref.get(updateStateRef)).downloadedVersion ?? expectedVersion;
-      }
-    } else if (
-      // A download can be hours old: a release published since replaces it before restarting.
-      retainsExpectedDownload &&
-      (yield* checkForUpdates(
-        "install",
-        "acquire",
-        retained.channel !== desktopUpdateChannelOf(environment.appVersion),
-      )) &&
-      (yield* Ref.get(updateStateRef)).status === "available"
-    ) {
-      const refreshed = yield* Ref.get(updateStateRef);
-      // electron-updater compares a stale feed with the running build, not the retained download.
-      if (
-        refreshed.availableVersion === null ||
-        compareSemverVersions(refreshed.availableVersion, retainedVersion) <= 0
-      ) {
-        yield* setState(retained);
-      } else {
-        const download = yield* downloadAvailableUpdate(false);
-        if (!download.completed) {
-          return {
-            accepted: download.accepted,
-            completed: false,
-            failed: download.accepted,
-            state: yield* Ref.get(updateStateRef),
-          };
-        }
-        if (expectedVersion !== undefined) {
-          installVersion = (yield* Ref.get(updateStateRef)).downloadedVersion ?? expectedVersion;
-        }
       }
     }
     const result = yield* installDownloadedUpdate(installVersion);
@@ -1470,6 +1452,9 @@ export const make = Effect.gen(function* () {
         state: yield* Ref.get(updateStateRef),
       };
     }),
+    requestConfirmation: updateState(reduceDesktopUpdateStateOnUpdateConfirmationRequested),
+    cancelConfirmation: updateState(reduceDesktopUpdateStateOnUpdateConfirmationCancelled),
+    dismiss: updateState(reduceDesktopUpdateStateOnUpdateDismissed),
     download: Effect.gen(function* () {
       const result = yield* downloadAvailableUpdate(true);
       return {

@@ -54,7 +54,10 @@ export function resolveStartupRecoveryOffer(
     };
   }
   const updateVersion =
-    update.downloadedVersion ?? (update.status === "available" ? update.availableVersion : null);
+    update.downloadedVersion ??
+    (update.status === "available" || update.status === "confirming"
+      ? update.availableVersion
+      : null);
   // A version that already failed to apply here would loop through install and relaunch.
   if (updateVersion !== null && updateVersion !== update.notAppliedVersion) {
     return { _tag: "Update", version: updateVersion };
@@ -246,6 +249,7 @@ export const listen: Effect.Effect<
         let { downloadedVersion } = yield* updates.getState;
         if (downloadedVersion === null) {
           // The download re-checks first, so it can fetch a newer build than the one offered.
+          yield* updates.requestConfirmation;
           const download = yield* updates.download;
           if (!download.completed) return;
           downloadedVersion = download.state.downloadedVersion;

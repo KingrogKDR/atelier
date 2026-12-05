@@ -23,6 +23,7 @@ import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
 import { WorktreeLayoutApprovalDialogHost } from "../components/WorktreeLayoutApprovalDialogHost";
 import { DevReplayHost } from "../components/DevReplayHost";
 import { FirstRunGate } from "../components/onboarding/FirstRunGate";
+import { DesktopUpdateConfirmDialog } from "../components/desktop/DesktopUpdateConfirmDialog";
 import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPromptDialog";
 import { SnapShotCoordinator } from "../components/desktop/SnapShotCoordinator";
 import { DesktopAppActivationCoordinator } from "../components/desktop/DesktopAppActivationCoordinator";
@@ -123,13 +124,11 @@ function RootRouteNotFoundView() {
 }
 
 function RootRouteView() {
-  // Above every branch: app services raise toasts for the whole page, so the surface they write to
-  // must not unmount when the root switches branches (for example /welcome to the app shell).
+  // Above every branch so the toast surface does not unmount when the root switches branches (for example /welcome to the app shell).
   return (
     <ToastProvider>
       <AnchoredToastProvider>
-        {/* One tooltip for every trigger in the app: mounting a tooltip per trigger made opening a
-            thread, panel or message pay for tooltips nobody hovers. */}
+        {/* One shared tooltip: mounting one per trigger made opening a thread, panel or message pay for tooltips nobody hovers. */}
         <SharedTooltipProvider>
           <RootRouteBranch />
         </SharedTooltipProvider>
@@ -165,8 +164,7 @@ function RootRouteBranch() {
     return <Outlet />;
   }
 
-  // Settings can reopen /welcome mid-session, so it mounts everything the app does except the
-  // first-run gate and the event router, whose first navigation would leave the page.
+  // Settings can reopen /welcome mid-session, so it mounts everything except the first-run gate and the event router, whose first navigation would leave the page.
   const appHosts = (
     <>
       {primaryEnvironmentAuthenticated || localEnvironmentDisabled ? (
@@ -177,6 +175,7 @@ function RootRouteBranch() {
       ) : null}
       {isElectron ? <RunningThreadKeepAlive /> : null}
       <SshPasswordPromptDialog />
+      {isElectron ? <DesktopUpdateConfirmDialog /> : null}
       <SnapShotCoordinator />
       <ReopenClosedViewShortcut />
       <ConfirmDialogHost />

@@ -19,6 +19,10 @@ function withoutTrackMismatch({
   return state;
 }
 
+export function withoutDismissed({ dismissed: _dismissed, ...state }: DesktopUpdateState) {
+  return state;
+}
+
 function getCanRetryAfterDownloadFailure(currentState: DesktopUpdateState): boolean {
   return currentState.availableVersion !== null;
 }
@@ -54,7 +58,7 @@ export function reduceDesktopUpdateStateOnCheckStart(
 ): DesktopUpdateState {
   const hasDownloadedUpdate = state.downloadedVersion !== null;
   return {
-    ...withoutTrackMismatch(state),
+    ...withoutDismissed(withoutTrackMismatch(state)),
     status: "checking",
     checkedAt,
     releaseNotes: hasDownloadedUpdate ? state.releaseNotes : [],
@@ -106,7 +110,7 @@ export function reduceDesktopUpdateStateOnUpdateAvailable(
   const isDownloadedVersion = state.downloadedVersion === version;
   const preserveReleaseNotes = isDownloadedVersion && releaseNotes.length === 0;
   return {
-    ...withoutTrackMismatch(state),
+    ...withoutDismissed(withoutTrackMismatch(state)),
     status: isDownloadedVersion ? "downloaded" : "available",
     availableVersion: version,
     downloadedVersion: isDownloadedVersion ? version : null,
@@ -150,6 +154,27 @@ export function reduceDesktopUpdateStateOnNoUpdate(
     errorContext: null,
     canRetry: false,
   };
+}
+
+export function reduceDesktopUpdateStateOnUpdateConfirmationRequested(
+  state: DesktopUpdateState,
+): DesktopUpdateState {
+  if (state.status !== "available") return state;
+  return { ...withoutDismissed(state), status: "confirming" };
+}
+
+export function reduceDesktopUpdateStateOnUpdateConfirmationCancelled(
+  state: DesktopUpdateState,
+): DesktopUpdateState {
+  if (state.status !== "confirming") return state;
+  return { ...state, status: "available" };
+}
+
+export function reduceDesktopUpdateStateOnUpdateDismissed(
+  state: DesktopUpdateState,
+): DesktopUpdateState {
+  if (state.status !== "available") return state;
+  return { ...state, dismissed: true };
 }
 
 export function reduceDesktopUpdateStateOnDownloadStart(

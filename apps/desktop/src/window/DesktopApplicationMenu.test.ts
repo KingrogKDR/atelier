@@ -63,6 +63,7 @@ const layerElectronApp = Layer.succeed(ElectronApp.ElectronApp, {
 interface MenuServices {
   readonly checkResult?: DesktopUpdateCheckResult;
   readonly shownMessageBox?: Deferred.Deferred<Electron.MessageBoxOptions>;
+  readonly requestedConfirmation?: Deferred.Deferred<void>;
 }
 
 const layerElectronDialog = ({ shownMessageBox }: MenuServices) =>
@@ -76,7 +77,7 @@ const layerElectronDialog = ({ shownMessageBox }: MenuServices) =>
     showErrorBox: () => Effect.void,
   } satisfies ElectronDialog.ElectronDialog["Service"]);
 
-const layerDesktopUpdates = ({ checkResult }: MenuServices) =>
+const layerDesktopUpdates = ({ checkResult, requestedConfirmation }: MenuServices) =>
   Layer.succeed(DesktopUpdates.DesktopUpdates, {
     getState: Effect.die("unexpected getState"),
     isActionActive: Effect.succeed(false),
@@ -86,6 +87,16 @@ const layerDesktopUpdates = ({ checkResult }: MenuServices) =>
     disabledReason: Effect.succeedNone,
     configure: Effect.void,
     setChannel: () => Effect.die("unexpected setChannel"),
+    requestConfirmation: (requestedConfirmation
+      ? Deferred.succeed(requestedConfirmation, undefined)
+      : Effect.void
+    ).pipe(
+      Effect.andThen(
+        checkResult ? Effect.succeed(checkResult.state) : Effect.die("unexpected request"),
+      ),
+    ),
+    cancelConfirmation: Effect.die("unexpected cancelConfirmation"),
+    dismiss: Effect.die("unexpected dismiss"),
     check: () => (checkResult ? Effect.succeed(checkResult) : Effect.die("unexpected check")),
     download: Effect.die("unexpected download"),
     install: Effect.die("unexpected install"),
@@ -164,6 +175,7 @@ const checkForUpdatesFromMacMenu = (state: Partial<DesktopUpdateState>) =>
     const applicationMenuTemplate =
       yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
     const shownMessageBox = yield* Deferred.make<Electron.MessageBoxOptions>();
+    const requestedConfirmation = yield* Deferred.make<void>();
     yield* configureMenu(
       yield* Deferred.make<string>(),
       applicationMenuTemplate,
@@ -182,6 +194,7 @@ const checkForUpdatesFromMacMenu = (state: Partial<DesktopUpdateState>) =>
           },
         },
         shownMessageBox,
+        requestedConfirmation,
       },
     );
 
@@ -201,10 +214,10 @@ const checkForUpdatesFromMacMenu = (state: Partial<DesktopUpdateState>) =>
       {} as KeyboardEvent,
     );
     const dialog = yield* Deferred.poll(shownMessageBox);
-    if (Option.isNone(dialog)) {
-      throw new Error("Check for Updates... finished without showing any dialog.");
-    }
-    return yield* dialog.value;
+    return {
+      dialog: Option.isSome(dialog) ? Option.some(yield* dialog.value) : Option.none(),
+      confirmationRequested: Option.isSome(yield* Deferred.poll(requestedConfirmation)),
+    };
   });
 
 const pressPasteAsText = (
@@ -395,24 +408,29 @@ describe("DesktopApplicationMenu", () => {
       assert.equal(yield* Deferred.await(selectedAction), "main-reload");
     }),
   );
-  it.effect("tells the user which update the menu check found", () =>
-    Effect.gen(function* () {
-      const dialog = yield* checkForUpdatesFromMacMenu({
-        status: "available",
-        availableVersion: "0.1.7",
-      });
-      assert.include(`${dialog.title ?? ""} ${dialog.message} ${dialog.detail ?? ""}`, "0.1.7");
-    }),
+  it.effect(
+    "opens the update confirmation instead of a native dialog when the menu check finds one",
+    () =>
+      Effect.gen(function* () {
+        const { dialog, confirmationRequested } = yield* checkForUpdatesFromMacMenu({
+          status: "available",
+          availableVersion: "0.1.7",
+        });
+        assert.isTrue(confirmationRequested);
+        assert.isTrue(Option.isNone(dialog));
+      }),
   );
 
   it.effect("tells the user a downloaded update is ready when the menu check runs", () =>
     Effect.gen(function* () {
-      const dialog = yield* checkForUpdatesFromMacMenu({
+      const { dialog: shown } = yield* checkForUpdatesFromMacMenu({
         status: "downloaded",
         availableVersion: "0.1.7",
         downloadedVersion: "0.1.7",
         downloadPercent: 100,
       });
+      assert.isTrue(Option.isSome(shown));
+      const dialog = Option.getOrThrow(shown);
       assert.include(`${dialog.title ?? ""} ${dialog.message} ${dialog.detail ?? ""}`, "0.1.7");
     }),
   );
