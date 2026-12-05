@@ -20,12 +20,7 @@
       "entry": ["workflow-authoring/fixtures/*.ts"],
     },
     "scripts": {
-      // Knip loads its preprocessor through a CLI option; native verification and
-      // worktree setup (from t3.json) run directly. release-desktop.yml bundles the
-      // Windows verify script with esbuild through a path knip does not trace,
-      // electron-builder loads the macOS signer and the Linux afterPack hook by path.
-      // release-desktop.yml runs the desktop launch check through xvfb-run, which knip
-      // does not trace.
+      // These run by path (CLI options, t3.json, electron-builder, release workflows), which knip does not trace.
       "entry": [
         // These fixture scripts are injected into a browser page by path.
         "fixtures/*/*.js",
@@ -43,8 +38,7 @@
       ],
       "ignoreDependencies": ["esbuild"],
       // The `t3` npm package's files: copied into the package, never imported.
-      // knip-schemas.test.ts writes a throwaway project to .knip-test-*, which a
-      // knip run beside it in check:changed must not report.
+      // knip-schemas.test.ts writes throwaway .knip-test-* projects a concurrent knip run must not report.
       "ignore": ["npm-launcher/**", ".knip-test-*/**"],
     },
     "apps/server": {
@@ -66,8 +60,7 @@
       "ignoreIssues": { "**/*.graphql.ts": ["exports", "types", "namespaceMembers"] },
       // Keep the transitive Effect runtime pinned for standalone npm installs.
       // The Vite+ web build prerequisite.
-      // Native and disk-loaded provider packages stay external to the bundle; the
-      // CLI archive and desktop sidecar stage them from this manifest.
+      // Native and disk-loaded provider packages stay external; the CLI archive and sidecar stage them from here.
       "ignoreDependencies": [
         "@effect/platform-node-shared",
         "@t3tools/web",
@@ -94,17 +87,13 @@
         "src/mac-permission-preload.ts!",
         "src/preview/Annotation.css!",
       ],
-      // The injected runtime resolves Playwright by string; release tooling runs
-      // electron-builder from this workspace, outside its package scripts.
+      // The injected runtime resolves Playwright by string; release tooling runs electron-builder from here.
       "ignoreDependencies": ["playwright-core", "electron-builder"],
     },
     "apps/web": {
-      // Worktree setup (scripts/setup-worktree.ts) runs this directly, and evidence
-      // fixtures run under node.
+      // Worktree setup runs this directly, and evidence fixtures run under node.
       "entry": ["src/epubPreviewMain.tsx!", "scripts/warm-dep-cache.ts", "test/fixtures/**/*.mjs"],
-      // UI component modules are copied and adapted as cohesive sets. Keep their
-      // named subcomponents even before they have callers; the file audit still
-      // reports an entire component module when nothing imports it.
+      // Copied UI component sets keep unused subcomponents; the file audit still reports an unimported module.
       "ignoreIssues": { "src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"] },
     },
     "infra/task-cache": {

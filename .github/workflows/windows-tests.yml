@@ -1,4 +1,3 @@
-# Manual Windows lane: gh workflow run windows-tests.yml --ref <branch> -f package=<dir> [-f files="<files>"]
 name: Windows Tests
 
 on:

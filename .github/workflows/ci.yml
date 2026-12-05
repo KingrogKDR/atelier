@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Skips jobs a pull request cannot affect; pushes to main run everything, and detection fails open.
+  # Pull requests skip jobs they cannot affect; main keeps a full run as the backstop.
   changes:
     name: Changes
     runs-on: ubuntu-24.04
@@ -55,7 +55,7 @@ jobs:
       id-token: write
     name: Lint
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -75,8 +75,6 @@ jobs:
 
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
-        with:
-          task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
 
       # electron's install.js reads this cache before it downloads from GitHub.
       - name: Cache Electron download
@@ -127,7 +125,7 @@ jobs:
       - uses: ./.github/actions/setup-apt-mirrors
         if: needs.changes.outputs.build != 'false'
 
-      # Runs in the background while Vite+ installs; Xvfb is for the desktop launch check.
+      # Backgrounded so apt overlaps the Vite+ install.
       - name: Start installing browser secret helper build libraries
         if: needs.changes.outputs.build != 'false'
         run: |
@@ -144,8 +142,6 @@ jobs:
 
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
-        with:
-          task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
 
       # electron's install.js reads this cache before it downloads from GitHub.
       - name: Cache Electron download
@@ -158,7 +154,7 @@ jobs:
         id: electron
         run: vp run --filter @t3tools/desktop ensure:electron
 
-      # Runs beside the build and reports in the last step, so neither result hides the other.
+      # Backgrounded so a build failure cannot hide a type error, or the reverse.
       - name: Start typecheck
         id: typecheck
         if: ${{ !cancelled() && steps.electron.outcome == 'success' && needs.changes.outputs.typecheck != 'false' }}
@@ -251,7 +247,6 @@ jobs:
           cat "$RUNNER_TEMP/typecheck.log"
           exit "$(cat "$RUNNER_TEMP/typecheck-status")"
 
-  # Everything except `t3` (apps/server) and the web app, which have their own jobs.
   test:
     permissions:
       contents: read
@@ -288,8 +283,6 @@ jobs:
 
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
-        with:
-          task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
 
       # electron's install.js reads this cache before it downloads from GitHub.
       - name: Cache Electron download
@@ -357,8 +350,6 @@ jobs:
 
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
-        with:
-          task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
 
       # Same cache key as test_server, so both jobs share one downloaded browser.
       - name: Resolve Playwright version
@@ -418,8 +409,6 @@ jobs:
       - name: Setup Vite+
         if: steps.changes.outputs.test_server != 'false'
         uses: ./.github/actions/setup-ci-deps
-        with:
-          task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
 
       - name: Resolve Playwright version
         id: playwright_version
@@ -522,8 +511,6 @@ jobs:
 
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
-        with:
-          task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
 
       - name: Exercise release-only workflow steps
         run: node scripts/release-smoke.ts
@@ -536,7 +523,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      # A job may skip only when `changes` said every gate it represents was not needed.
       - name: Require every job to pass
         env:
           RESULTS: ${{ toJSON(needs) }}

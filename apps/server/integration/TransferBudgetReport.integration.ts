@@ -111,22 +111,19 @@ const TRANSFER_BUDGETS: Readonly<Record<string, ProviderTransferBudget>> = {
   claudeAgent: TRANSFER_BUDGET,
 };
 
-// Decoded bytes, not wire bytes: phones parse and keep the decoded JSON. About 15% above the
-// observed 95 KB history page, so a page without the ID table (130 KB) or row budgets fails.
+// Decoded bytes, since clients keep the decoded JSON; ~15% above the observed 95 KB history page.
 const LONG_TURN_PAGE_BUDGET = {
   decodedBytes: 110_000,
   rows: 75,
 };
 
-// About 7% above the observed 290 KB. The window holds 75 rows, but every message of a running
-// turn rides along with it: 196 KB here. Without body dedupe or the ID table it is 354 KB.
+// About 7% above the observed 290 KB: every message of a running turn rides along with the window.
 const LONG_TURN_RUNNING_BUDGET = {
   decodedBytes: 310_000,
   rows: 75,
 };
 
-// About 7% above the observed 393 KB. A finished turn defers its 770 work rows and stays whole:
-// 151 rows of messages, checkpoints and subagents, on both transports.
+// About 7% above the observed 393 KB: a finished turn defers its work rows and stays whole.
 const LONG_TURN_FINISHED_BUDGET = {
   decodedBytes: 420_000,
   rows: 151,
@@ -161,10 +158,7 @@ const FLEET_SHELL_RESUME_BUDGET = {
   rows: 0,
 };
 
-// About 14% above the observed 75 KB. The window holds the working run only: 2 nodes, 2 subagents,
-// 1 plan, 1 provider turn and the last finished turn's checkpoint. When finished runs ride along
-// it holds 82 nodes, 82 subagents, 41 plans, 41 provider turns, 40 checkpoints and 740 KB.
-// The working run's ready handoff ships without its 256 KB history; with it the open is 339 KB.
+// About 14% above the observed 75 KB: the window holds the working run only, without its handoff history.
 const STALE_TODO_BUDGET = {
   decodedBytes: 85_000,
   rows: 75,
