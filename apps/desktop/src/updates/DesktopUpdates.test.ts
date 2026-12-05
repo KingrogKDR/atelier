@@ -725,6 +725,18 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
+  it.effect("keeps an unsigned Mac from offering its update to remote clients", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        const desktopState = yield* DesktopState.DesktopState;
+        yield* updates.configure;
+        assert.equal((yield* updates.getState).enabled, true);
+        assert.isFalse(yield* Ref.get(desktopState.canInstallUpdates));
+      }),
+    ).pipe(Effect.provide(makeHarness({ unsignedMac: true }).layer)),
+  );
+
   it.effect("downloads and opens the arch-matching dmg on an unsigned Mac", () => {
     const harness = makeHarness({ unsignedMac: true });
     const files = [

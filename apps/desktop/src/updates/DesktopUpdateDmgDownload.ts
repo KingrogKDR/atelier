@@ -34,25 +34,25 @@ export class DesktopUpdateDmgDownload extends Context.Service<
   }
 >()("@t3tools/desktop/updates/DesktopUpdateDmgDownload") {}
 
-export const layer = Layer.effect(
-  DesktopUpdateDmgDownload,
-  Effect.gen(function* () {
-    const httpClient = (yield* HttpClient.HttpClient).pipe(HttpClient.followRedirects(5));
-    const fileSystem = yield* FileSystem.FileSystem;
+/** @public */
+export const make = Effect.gen(function* () {
+  const httpClient = (yield* HttpClient.HttpClient).pipe(HttpClient.followRedirects(5));
+  const fileSystem = yield* FileSystem.FileSystem;
 
-    return DesktopUpdateDmgDownload.of({
-      download: Effect.fn("DesktopUpdateDmgDownload.download")(function* (input) {
-        const partial = `${input.destination}.part`;
-        const hash = NodeCrypto.createHash("sha512");
-        const response = yield* httpClient.get(input.url).pipe(
-          Effect.flatMap(HttpClientResponse.filterStatusOk),
-          Effect.mapError(
-            (cause) => new DesktopUpdateDmgDownloadError({ reason: "the request failed", cause }),
-          ),
-        );
-        const totalBytes = Number(response.headers["content-length"] ?? 0);
-        let receivedBytes = 0;
+  return DesktopUpdateDmgDownload.of({
+    download: Effect.fn("DesktopUpdateDmgDownload.download")(function* (input) {
+      const partial = `${input.destination}.part`;
+      const hash = NodeCrypto.createHash("sha512");
+      const response = yield* httpClient.get(input.url).pipe(
+        Effect.flatMap(HttpClientResponse.filterStatusOk),
+        Effect.mapError(
+          (cause) => new DesktopUpdateDmgDownloadError({ reason: "the request failed", cause }),
+        ),
+      );
+      const totalBytes = Number(response.headers["content-length"] ?? 0);
+      let receivedBytes = 0;
 
+      yield* Effect.gen(function* () {
         yield* response.stream.pipe(
           Stream.tap((chunk) => {
             hash.update(chunk);
@@ -68,7 +68,6 @@ export const layer = Layer.effect(
         );
 
         if (input.sha512 !== undefined && hash.digest("base64") !== input.sha512) {
-          yield* fileSystem.remove(partial, { force: true }).pipe(Effect.ignore);
           return yield* new DesktopUpdateDmgDownloadError({
             reason: "the file does not match the release checksum",
           });
@@ -81,7 +80,11 @@ export const layer = Layer.effect(
                 new DesktopUpdateDmgDownloadError({ reason: "could not save the file", cause }),
             ),
           );
-      }),
-    });
-  }),
-);
+      }).pipe(
+        Effect.onError(() => fileSystem.remove(partial, { force: true }).pipe(Effect.ignore)),
+      );
+    }),
+  });
+});
+
+export const layer = Layer.effect(DesktopUpdateDmgDownload, make);

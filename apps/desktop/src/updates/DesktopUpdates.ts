@@ -1027,7 +1027,7 @@ export const make = Effect.gen(function* () {
             const { downloadedVersion } = yield* Ref.get(updateStateRef);
             if (downloadedVersion !== null) yield* writeInstallRecord(downloadedVersion);
           }
-          // Stop pooled backends and SSH tunnels before quitAndInstall can outrun their scope finalizers.
+          // Stop pooled backends and SSH tunnels before quitting can outrun their scope finalizers.
           const instances = yield* pool.list;
           // stop clears desiredRunning, so retain the recovery set beforehand.
           const runningInstances = yield* Effect.filter(instances, (instance) =>
@@ -1423,7 +1423,8 @@ export const make = Effect.gen(function* () {
       const settings = yield* desktopSettings.get;
       const disabledReason = yield* resolveDisabledReason;
       // A blocked nightly channel still lets the user switch back to stable, so it stays updatable.
-      yield* Ref.set(desktopState.canInstallUpdates, Option.isNone(disabledReason));
+      // An unsigned Mac needs someone at it to replace the app, so remote clients can't update it.
+      yield* Ref.set(desktopState.canInstallUpdates, Option.isNone(disabledReason) && !unsignedMac);
       yield* setState(
         yield* baseUpdateState(
           settings.updateChannel,
