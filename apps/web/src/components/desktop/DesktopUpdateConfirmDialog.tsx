@@ -1,10 +1,7 @@
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 
 import { isElectron } from "../../env";
-import { m } from "../../i18n/messages";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { getDesktopUpdateConfirmationState } from "../desktopUpdate.logic";
 import { downloadLocalUpdate, installLocalUpdate } from "../sidebar/SidebarUpdatePill";
@@ -23,7 +20,6 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { MiddleTruncate } from "../ui/middle-truncate";
-import { stackedThreadToast, toastManager } from "../ui/toast";
 
 export function DesktopUpdateConfirmDialog() {
   const state = useDesktopUpdateState();
@@ -44,24 +40,11 @@ export function DesktopUpdateConfirmDialog() {
       setIsStarting(false);
       return;
     }
-    const result = await settlePromise(() =>
-      hosts.run({
-        downloadLocal: (reportError) =>
-          downloadLocalUpdate(bridge, { notifyDownloaded: false, reportError }),
-        installLocal: (reportError) => installLocalUpdate(bridge, reportError),
-      }),
-    );
-    if (result._tag === "Failure") {
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: gt("Could not update everything"),
-          description:
-            thrownErrorMessage(squashAtomCommandFailure(result), m) ??
-            gt("An unexpected error occurred."),
-        }),
-      );
-    }
+    await hosts.run({
+      downloadLocal: (reportError) =>
+        downloadLocalUpdate(bridge, { notifyDownloaded: false, reportError }),
+      installLocal: (reportError) => installLocalUpdate(bridge, reportError),
+    });
     setIsStarting(false);
   };
 
@@ -117,7 +100,9 @@ export function DesktopUpdateConfirmDialog() {
             <T>Cancel</T>
           </DialogClose>
           <Button disabled={isStarting} onClick={() => void confirm()}>
-            {gt("Download", { $context: "button, starts downloading the update" })}
+            {hosts.hasUpdates
+              ? gt("Update", { $context: "verb, confirms the update" })
+              : gt("Download", { $context: "button, starts downloading the update" })}
           </Button>
         </DialogFooter>
       </DialogPopup>

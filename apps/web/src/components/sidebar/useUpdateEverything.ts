@@ -1,6 +1,7 @@
 import { msg, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { connectionErrorText } from "@t3tools/client-runtime/connection";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts";
 
 import { APP_VERSION } from "~/branding";
@@ -13,6 +14,7 @@ import { environmentSessionStatesAtom } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { getProviderUpdateRunOutcome } from "../ProviderUpdateLaunchNotification.logic";
 import { useProviderUpdates } from "../ProviderUpdatesAction";
+import { stackedThreadToast, toastManager } from "../ui/toast";
 import { canUpdateServer, type ServerUpdateOutcome, useServerUpdate } from "../ServerUpdateAction";
 import {
   closeFinishedUpdateRun,
@@ -270,7 +272,14 @@ export function useUpdateEverything(
         showUpdateEverythingResult(result(await Promise.all(outcome.servers)));
       } catch (error) {
         setUpdateEverythingRun(() => null);
-        throw error;
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: resolve(msg("Could not update everything")),
+            description:
+              thrownErrorMessage(error, resolve) ?? resolve(msg("An unexpected error occurred.")),
+          }),
+        );
       }
     },
   };

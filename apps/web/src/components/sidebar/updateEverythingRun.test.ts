@@ -339,7 +339,6 @@ describe("retryFailedUpdateRunServers", () => {
       return null;
     });
     expect(update.mock.calls.map(([called]) => called)).toEqual([target]);
-    // Downloading again, not "restarting" from the old handoff, and retryable if it fails again.
     expect((run as UpdateEverythingRun | null)?.machines).toMatchObject([
       { result: null, server: target, handedOffVersion: null },
       { result: "done", failure: null },

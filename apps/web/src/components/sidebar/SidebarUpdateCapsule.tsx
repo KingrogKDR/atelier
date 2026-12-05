@@ -77,19 +77,18 @@ function localStatusLabel(
 
 export function SidebarUpdateCapsule({
   run,
-  current,
+  currentMachines,
   local,
   icon,
   onRestart,
 }: {
   readonly run: UpdateEverythingRun;
-  /** Every server as it is now, to rebuild the retry of a row restored after a relaunch. */
-  readonly current: ReadonlyArray<UpdateEverythingMachine>;
+  readonly currentMachines: ReadonlyArray<UpdateEverythingMachine>;
   readonly local: UpdateRunLocalState;
   readonly icon: ReactNode;
   readonly onRestart?: () => Promise<void>;
 }) {
-  const machines = useUpdateRunMachineViews(run, current);
+  const machines = useUpdateRunMachineViews(run, currentMachines);
   const hasActiveMachine = machines.some(
     ({ status }) => status !== "done" && status !== "failed" && status !== "waiting",
   );

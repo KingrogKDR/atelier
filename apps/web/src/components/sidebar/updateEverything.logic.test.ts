@@ -45,7 +45,6 @@ function machine(
   };
 }
 
-// A desktop-mode server the desktop app cannot control, such as a WSL backend or an older app.
 function withoutDesktopControl(base: UpdateEverythingMachine): UpdateEverythingMachine {
   return {
     ...base,
@@ -374,7 +373,6 @@ describe("describeUpdateCapsule", () => {
 });
 
 describe("resolveRestoredRetry", () => {
-  // A row the relaunched app rebuilt from its saved handoff: no target, only the version.
   const restored = (id: string): UpdateRunMachine => ({
     environmentId: EnvironmentId.make(id),
     label: id,
