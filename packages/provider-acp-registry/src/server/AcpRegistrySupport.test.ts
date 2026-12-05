@@ -27,7 +27,7 @@ import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
 import { prefersHttpMcpTransport } from "./mcpTransport.ts";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 
-// These tests resolve commands as a simulated Linux host (":"-split PATH, exec-bit probes) and run sh fakes.
+// These tests act as a simulated Linux host: ":"-split PATH, sh fakes, and an exec-bit check on installed binaries.
 const itOnPosixHost = it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32");
 
 const npmOnPath = Effect.provideService(SpawnExecutableResolution, (command) =>
@@ -866,7 +866,7 @@ describe("AcpRegistrySupport", () => {
     );
   });
 
-  it.effect("installs and reuses a registry binary in the managed cache", () => {
+  itOnPosixHost("installs and reuses a registry binary in the managed cache", () => {
     const binaryBytes = new TextEncoder().encode("#!/bin/sh\necho example\n");
     const agent = makeAgent({
       binary: {
@@ -924,59 +924,62 @@ describe("AcpRegistrySupport", () => {
     );
   });
 
-  it.effect("gives Antigravity a T3-owned temp directory that is removed with the process", () => {
-    const agent = {
-      ...makeAgent({ binary: { "linux-x86_64": { archive: archiveUrl, cmd: "./agy" } } }),
-      id: "antigravity-acp",
-    };
-    return Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "t3-acp-registry-runtime-temp-",
-      });
-      const path = yield* Path.Path;
-      const runtimeTempDir = path.join(cacheDir, "antigravity-tmp", "acp-registry");
-      yield* fileSystem.makeDirectory(`${runtimeTempDir}/run-killed/_MEI123`, {
-        recursive: true,
-      });
-      const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
-        cacheDir,
-        toolsDir: `${cacheDir}/tools`,
-        runtimeTempDir,
-        registryUrl,
-      });
-      expect(yield* fileSystem.exists(`${runtimeTempDir}/run-killed`)).toBe(false);
+  itOnPosixHost(
+    "gives Antigravity a T3-owned temp directory that is removed with the process",
+    () => {
+      const agent = {
+        ...makeAgent({ binary: { "linux-x86_64": { archive: archiveUrl, cmd: "./agy" } } }),
+        id: "antigravity-acp",
+      };
+      return Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-acp-registry-runtime-temp-",
+        });
+        const path = yield* Path.Path;
+        const runtimeTempDir = path.join(cacheDir, "antigravity-tmp", "acp-registry");
+        yield* fileSystem.makeDirectory(`${runtimeTempDir}/run-killed/_MEI123`, {
+          recursive: true,
+        });
+        const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+          cacheDir,
+          toolsDir: `${cacheDir}/tools`,
+          runtimeTempDir,
+          registryUrl,
+        });
+        expect(yield* fileSystem.exists(`${runtimeTempDir}/run-killed`)).toBe(false);
 
-      const temp = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const resolved = yield* resolver.resolve(
-            settings({ agentId: "antigravity-acp" }),
-            "/workspace",
-            { TMPDIR: "/tmp" },
-          );
-          const directory = resolved.spawn.env?.TMPDIR ?? "";
-          expect(directory.startsWith(path.join(runtimeTempDir, "run-"))).toBe(true);
-          expect(yield* fileSystem.exists(directory)).toBe(true);
-          return directory;
-        }),
-      );
-      expect(yield* fileSystem.exists(temp)).toBe(false);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        layerResolver((request) =>
-          Effect.succeed(
-            HttpClientResponse.fromWeb(
-              request,
-              new Response(request.url === registryUrl ? makeRegistry(agent) : "#!/bin/sh\n"),
+        const temp = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const resolved = yield* resolver.resolve(
+              settings({ agentId: "antigravity-acp" }),
+              "/workspace",
+              { TMPDIR: "/tmp" },
+            );
+            const directory = resolved.spawn.env?.TMPDIR ?? "";
+            expect(directory.startsWith(path.join(runtimeTempDir, "run-"))).toBe(true);
+            expect(yield* fileSystem.exists(directory)).toBe(true);
+            return directory;
+          }),
+        );
+        expect(yield* fileSystem.exists(temp)).toBe(false);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          layerResolver((request) =>
+            Effect.succeed(
+              HttpClientResponse.fromWeb(
+                request,
+                new Response(request.url === registryUrl ? makeRegistry(agent) : "#!/bin/sh\n"),
+              ),
             ),
           ),
         ),
-      ),
-    );
-  });
+      );
+    },
+  );
 
-  it.effect("installs a contained binary whose name starts with two dots", () => {
+  itOnPosixHost("installs a contained binary whose name starts with two dots", () => {
     const agent = makeAgent({
       binary: { "linux-x86_64": { archive: archiveUrl, cmd: "..example-agent" } },
     });
@@ -1011,7 +1014,7 @@ describe("AcpRegistrySupport", () => {
     );
   });
 
-  it.effect("keeps a prepared binary ready after the registry advances its version", () => {
+  itOnPosixHost("keeps a prepared binary ready after the registry advances its version", () => {
     const makeBinaryAgent = (version: string) => ({
       ...makeAgent({
         binary: {
@@ -1160,7 +1163,7 @@ describe("AcpRegistrySupport", () => {
     },
   );
 
-  it.effect("installs a tar archive with a root entry and a listing larger than 1 MiB", () => {
+  itOnPosixHost("installs a tar archive with a root entry and a listing larger than 1 MiB", () => {
     const downloadUrl = "https://registry.test/agent.tar.gz";
     const agent = makeAgent({
       binary: { "linux-x86_64": { archive: downloadUrl, cmd: "./agent" } },
@@ -1731,7 +1734,7 @@ describe("AcpRegistrySupport", () => {
     );
   });
 
-  it.effect(
+  itOnPosixHost(
     "installs the registry's current version when a cached index pins a removed build",
     () => {
       const binaryAgent = (version: string) => ({
@@ -2093,7 +2096,7 @@ describe("AcpRegistrySupport", () => {
     ),
   );
 
-  it.effect("keeps a binary prepared by another client while an uninstall is waiting", () => {
+  itOnPosixHost("keeps a binary prepared by another client while an uninstall is waiting", () => {
     const agent = makeAgent({
       binary: {
         "linux-x86_64": {
@@ -2186,78 +2189,81 @@ describe("AcpRegistrySupport", () => {
     });
   });
 
-  it.effect("resolves an installed agent while another agent's download is still running", () => {
-    const slowArchiveUrl = "https://registry.test/slow-agent.bin";
-    const agent = makeAgent({
-      binary: { "linux-x86_64": { archive: archiveUrl, cmd: "./bin/example-agent" } },
-    });
-    const slowAgent = {
-      ...agent,
-      distribution: {
-        binary: { "linux-x86_64": { archive: slowArchiveUrl, cmd: "./bin/slow-agent" } },
-      },
-      id: "slow-agent",
-      name: "Slow Agent",
-    };
-    const binaryBytes = new TextEncoder().encode("#!/bin/sh\necho example\n");
-    return Effect.gen(function* () {
-      const downloadStarted = yield* Deferred.make<void>();
-      const releaseDownload = yield* Deferred.make<void>();
-      return yield* Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
-          prefix: "t3-acp-registry-parallel-install-",
-        });
-        const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
-          cacheDir,
-          toolsDir: `${cacheDir}/tools`,
-          registryUrl,
-        });
+  itOnPosixHost(
+    "resolves an installed agent while another agent's download is still running",
+    () => {
+      const slowArchiveUrl = "https://registry.test/slow-agent.bin";
+      const agent = makeAgent({
+        binary: { "linux-x86_64": { archive: archiveUrl, cmd: "./bin/example-agent" } },
+      });
+      const slowAgent = {
+        ...agent,
+        distribution: {
+          binary: { "linux-x86_64": { archive: slowArchiveUrl, cmd: "./bin/slow-agent" } },
+        },
+        id: "slow-agent",
+        name: "Slow Agent",
+      };
+      const binaryBytes = new TextEncoder().encode("#!/bin/sh\necho example\n");
+      return Effect.gen(function* () {
+        const downloadStarted = yield* Deferred.make<void>();
+        const releaseDownload = yield* Deferred.make<void>();
+        return yield* Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
+            prefix: "t3-acp-registry-parallel-install-",
+          });
+          const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+            cacheDir,
+            toolsDir: `${cacheDir}/tools`,
+            registryUrl,
+          });
 
-        yield* resolver.resolve(settings(), "/workspace");
+          yield* resolver.resolve(settings(), "/workspace");
 
-        const prepareFiber = yield* resolver
-          .prepare({ agentId: slowAgent.id })
-          .pipe(Effect.forkChild({ startImmediately: true }));
-        yield* Deferred.await(downloadStarted);
+          const prepareFiber = yield* resolver
+            .prepare({ agentId: slowAgent.id })
+            .pipe(Effect.forkChild({ startImmediately: true }));
+          yield* Deferred.await(downloadStarted);
 
-        const resolved = yield* resolver.resolve(settings(), "/workspace");
-        expect(resolved.spawn.command).toContain(
-          path.join("tools", "example-agent", "1.2.3", "linux-x86_64", "bin", "example-agent"),
-        );
-        expect(prepareFiber.pollUnsafe()).toBeUndefined();
+          const resolved = yield* resolver.resolve(settings(), "/workspace");
+          expect(resolved.spawn.command).toContain(
+            path.join("tools", "example-agent", "1.2.3", "linux-x86_64", "bin", "example-agent"),
+          );
+          expect(prepareFiber.pollUnsafe()).toBeUndefined();
 
-        yield* Deferred.succeed(releaseDownload, undefined);
-        expect(yield* Fiber.join(prepareFiber)).toMatchObject({ prepared: true });
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          layerResolver((request) => {
-            if (request.url === registryUrl) {
-              return Effect.succeed(
-                HttpClientResponse.fromWeb(
-                  request,
-                  new Response(JSON.stringify({ version: "1.0.0", agents: [slowAgent, agent] })),
-                ),
+          yield* Deferred.succeed(releaseDownload, undefined);
+          expect(yield* Fiber.join(prepareFiber)).toMatchObject({ prepared: true });
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            layerResolver((request) => {
+              if (request.url === registryUrl) {
+                return Effect.succeed(
+                  HttpClientResponse.fromWeb(
+                    request,
+                    new Response(JSON.stringify({ version: "1.0.0", agents: [slowAgent, agent] })),
+                  ),
+                );
+              }
+              const response = HttpClientResponse.fromWeb(
+                request,
+                new Response(binaryBytes.buffer as ArrayBuffer),
               );
-            }
-            const response = HttpClientResponse.fromWeb(
-              request,
-              new Response(binaryBytes.buffer as ArrayBuffer),
-            );
-            if (request.url !== slowArchiveUrl) return Effect.succeed(response);
-            return Deferred.succeed(downloadStarted, undefined).pipe(
-              Effect.andThen(Deferred.await(releaseDownload)),
-              Effect.as(response),
-            );
-          }),
-        ),
-      );
-    });
-  });
+              if (request.url !== slowArchiveUrl) return Effect.succeed(response);
+              return Deferred.succeed(downloadStarted, undefined).pipe(
+                Effect.andThen(Deferred.await(releaseDownload)),
+                Effect.as(response),
+              );
+            }),
+          ),
+        );
+      });
+    },
+  );
 
-  it.effect("reserves a prepared binary until a configured instance inspects it", () => {
+  itOnPosixHost("reserves a prepared binary until a configured instance inspects it", () => {
     const agent = makeAgent({
       binary: {
         "linux-x86_64": {
