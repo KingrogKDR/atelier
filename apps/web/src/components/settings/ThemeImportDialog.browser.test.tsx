@@ -64,9 +64,15 @@ describe("ThemeImportDialog", () => {
     );
   });
 
+  // The count uses the host locale, not the UI language.
+  const compact = (count: number) =>
+    new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(
+      count,
+    );
+
   it.each([
     [1, "acme · 1 download"],
-    [475_001, "acme · 475k downloads"],
+    [475_001, `acme · ${compact(475_001)} downloads`],
   ])("counts theme downloads (%d)", async (downloadCount, line) => {
     searchOpenVsxThemes.mockReset();
     searchOpenVsxThemes.mockResolvedValue([{ ...extension, downloadCount }]);
