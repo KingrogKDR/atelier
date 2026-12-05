@@ -544,8 +544,7 @@ describe("source file scroll", () => {
           clickCount: 1,
         });
 
-      // A press on one pixel column per platform font (x+20 on Linux, x+140 on Windows) moves only the
-      // caret when dragged, so keep the press clear of both.
+      // Dragging from x+20 (Linux font) or x+140 (Windows font) moves only the caret.
       const startX = direction === "up" ? startRect.left + 100 : startRect.left + 2;
       // The editor records the drag anchor on the press's selectionchange; drag only after it.
       const anchored = new Promise((resolve) =>
@@ -555,17 +554,14 @@ describe("source file scroll", () => {
       await anchored;
       await mouse("mouseMoved", startRect.left + 80, nearEdgeY);
       await mouse("mouseMoved", startRect.left + 80, outsideEdgeY);
-      await vi.waitFor(
-        () => {
-          const firstMounted = Number(rows()[0]?.getAttribute("data-line"));
-          if (direction === "down") {
-            expect(firstMounted).toBeGreaterThanOrEqual(targetFirstMounted);
-          } else {
-            expect(firstMounted).toBeLessThanOrEqual(targetFirstMounted);
-          }
-        },
-        { timeout: 5000 },
-      );
+      await vi.waitFor(() => {
+        const firstMounted = Number(rows()[0]?.getAttribute("data-line"));
+        if (direction === "down") {
+          expect(firstMounted).toBeGreaterThanOrEqual(targetFirstMounted);
+        } else {
+          expect(firstMounted).toBeLessThanOrEqual(targetFirstMounted);
+        }
+      });
       await mouse("mouseReleased", startRect.left + 80, outsideEdgeY);
 
       const overlayRanges = shadowRoot()!.querySelectorAll("[data-selection-range]");

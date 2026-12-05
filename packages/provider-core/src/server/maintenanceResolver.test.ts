@@ -42,7 +42,7 @@ import {
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 
 const driver = (value: string) => ProviderDriverKind.make(value);
-// Shell stubs use POSIX paths; Windows temp paths cannot split on colon.
+// These fakes are sh scripts on a ":"-split PATH, which Windows cannot run.
 const windowsHost = HostProcess.Platform.defaultValue() === "win32";
 const makeTempDir = (name: string) =>
   SecureRandom.SecureRandom.pipe(
