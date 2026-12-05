@@ -42,7 +42,7 @@ import {
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 
 const driver = (value: string) => ProviderDriverKind.make(value);
-// These fakes are sh scripts on a ":"-split PATH, which Windows cannot run.
+// Shell stubs use POSIX paths; Windows temp paths cannot split on colon.
 const windowsHost = HostProcess.Platform.defaultValue() === "win32";
 const makeTempDir = (name: string) =>
   SecureRandom.SecureRandom.pipe(
@@ -147,6 +147,7 @@ function stdoutSpawner(
 
 type MiseLatestAnswer = string | { readonly stdout?: string; readonly exitCode?: number } | "hang";
 
+/** A `mise` answering `which`, `ls --json --installed [tool]`, and `latest`, recording each call. */
 function miseSpawner(
   answers: {
     readonly which: string;
@@ -173,6 +174,8 @@ function miseSpawner(
       stdout = latest.stdout ?? "";
       exitCode = latest.exitCode ?? 0;
     } else if (args[0] === "ls") {
+      // `mise ls --json <tool>` lists one tool's installs; without a tool, every tool's.
+      // A registry short name also lists installs configured under a backend, like `npm:<pkg>`.
       const tool = args.slice(1).find((arg) => !arg.startsWith("-"));
       const configured = tool
         ? Object.keys(answers.installed).find((name) => name.replace(/^[^:]+:/, "") === tool)
@@ -203,12 +206,17 @@ function miseSpawner(
   });
 }
 
+/**
+ * A mise binary on its own PATH dir and an install of `package-tool` 1.0.0 in its data dir,
+ * with the `latest` link mise keeps pointing at the newest install.
+ */
 function miseFixture(
   tempDir: string,
   options: {
     readonly misePresent?: boolean;
     readonly tool?: string;
     readonly dataDir?: string;
+    /** The backend name the config requests the tool by, such as `npm:package-tool`. */
     readonly backend?: string;
   } = {},
 ) {
@@ -230,6 +238,7 @@ function miseFixture(
   const latestDir = NodePath.join(toolDir, "latest");
   let installPath = "";
   let binaryPath = "";
+  /** Installs `version` and points `latest` at it, as `mise upgrade` does. */
   const install = (version: string) => {
     installPath = NodePath.join(toolDir, version);
     binaryPath = NodePath.join(installPath, "bin", "package-tool");
@@ -260,6 +269,7 @@ function miseFixture(
   };
 }
 
+/** A mise shim: a link named for the tool that points at mise itself. */
 function linkShim(tempDir: string, misePath: string, name: string) {
   const shimPath = NodePath.join(tempDir, "mise", "shims", name);
   NodeFS.mkdirSync(NodePath.dirname(shimPath), { recursive: true });
@@ -346,6 +356,7 @@ it.layer(
     ),
   );
 
+  // npm-global installs ask `npm outdated` instead; see the npm-global cases below.
   it.effect.each([
     { install: "native", stdout: '"1.2.0"', exitCode: 0, latest: "1.2.0" },
     { install: "manual", stdout: '["1.2.0"]', exitCode: 0, latest: "1.2.0" },
@@ -479,9 +490,11 @@ it.layer(
 
         const first = yield* Effect.forkChild(check);
         yield* Deferred.await(spawned);
+        // A provider refresh interrupts the enrichment still in flight.
         yield* Fiber.interrupt(first);
         const second = yield* Effect.forkChild(check);
         yield* Effect.yieldNow;
+        // A slow registry outlasts the probe timeout.
         yield* TestClock.adjust("1 minute");
         downloaded = true;
         yield* Deferred.succeed(download, undefined);
@@ -711,9 +724,11 @@ it.layer(
     expect(advisoryFor(pnpmTool, "1.1.0")).toBe(
       "pnpm add -g --allow-build=@example/package-tool @example/package-tool@1.1.0",
     );
+    // A prerelease cannot be pinned safely, so pnpm keeps @latest.
     expect(advisoryFor(pnpmTool, "1.1.0-beta.1")).toBe(
       "pnpm add -g --allow-build=@example/package-tool @example/package-tool@latest",
     );
+    // npm keeps @latest; its outdated probe already reports what that resolves to.
     expect(
       advisoryFor(
         makeProviderMaintenanceCapabilities({
@@ -802,7 +817,7 @@ it.layer(
     ),
   );
 
-  it.effect.skipIf(!symlinksSupported || windowsHost)(
+  it.effect.skipIf(!symlinksSupported)(
     "pins npm updates to the global prefix that owns the package and the provider's PATH",
     () =>
       Effect.gen(function* () {
@@ -1271,6 +1286,7 @@ it.layer(
     }),
   );
 
+  // `vp env off` makes each shim run the next matching executable on PATH instead.
   it.effect.each([
     {
       name: "a system_first shim (VP_HOME layout) to a later install",
@@ -1293,49 +1309,45 @@ it.layer(
       configs: { ".local/share/vite-plus": "managed", ".config/vite-plus": "system_first" },
       vitePlus: true,
     },
-  ] as const)(
-    "updates through vp only for the install the shim runs: $name",
-    (fixture, { skip }) => {
-      if (windowsHost) skip();
-      return Effect.gen(function* () {
-        const tempDir = yield* makeTempDir("vite-plus-system-first");
-        const vpHome = NodePath.join(tempDir, fixture.vpHome);
-        for (const [dir, shimMode] of Object.entries(fixture.configs)) {
-          NodeFS.mkdirSync(NodePath.join(tempDir, dir), { recursive: true });
-          NodeFS.writeFileSync(
-            NodePath.join(tempDir, dir, "config.json"),
-            JSON.stringify({ shimMode }),
-          );
-        }
-        const shim = NodePath.join(vpHome, "bin", "package-tool");
-        writeExecutable(shim);
-        const otherInstall = linkIntoPackage(NodePath.join(tempDir, "npm"), "package-tool", [
-          "lib",
-          "node_modules",
-          "@example",
-          "package-tool",
-        ]);
+  ] as const)("updates through vp only for the install the shim runs: $name", (fixture) =>
+    Effect.gen(function* () {
+      const tempDir = yield* makeTempDir("vite-plus-system-first");
+      const vpHome = NodePath.join(tempDir, fixture.vpHome);
+      for (const [dir, shimMode] of Object.entries(fixture.configs)) {
+        NodeFS.mkdirSync(NodePath.join(tempDir, dir), { recursive: true });
+        NodeFS.writeFileSync(
+          NodePath.join(tempDir, dir, "config.json"),
+          JSON.stringify({ shimMode }),
+        );
+      }
+      const shim = NodePath.join(vpHome, "bin", "package-tool");
+      writeExecutable(shim);
+      const otherInstall = linkIntoPackage(NodePath.join(tempDir, "npm"), "package-tool", [
+        "lib",
+        "node_modules",
+        "@example",
+        "package-tool",
+      ]);
 
-        const capabilities = yield* packageToolUpdate
-          .resolve({
-            binaryPath: "package-tool",
-            resolvedCommandPath: shim,
-            realCommandPath: NodePath.join(vpHome, "current", "bin", "vp"),
-            env: {
-              ...(fixture.setVpHome ? { VP_HOME: vpHome } : {}),
-              PATH: [NodePath.dirname(shim), NodePath.dirname(otherInstall)].join(":"),
-            },
-            platform: "linux",
-          })
-          .pipe(
-            Effect.provideService(HostProcess.Platform, "linux"),
-            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn),
-            Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-          );
+      const capabilities = yield* packageToolUpdate
+        .resolve({
+          binaryPath: "package-tool",
+          resolvedCommandPath: shim,
+          realCommandPath: NodePath.join(vpHome, "current", "bin", "vp"),
+          env: {
+            ...(fixture.setVpHome ? { VP_HOME: vpHome } : {}),
+            PATH: [NodePath.dirname(shim), NodePath.dirname(otherInstall)].join(":"),
+          },
+          platform: "linux",
+        })
+        .pipe(
+          Effect.provideService(HostProcess.Platform, "linux"),
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn),
+          Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        );
 
-        expect(capabilities.update?.lockKey === "vite-plus-global").toBe(fixture.vitePlus);
-      });
-    },
+      expect(capabilities.update?.lockKey === "vite-plus-global").toBe(fixture.vitePlus);
+    }),
   );
 
   it.effect("keeps a project folder named vite-plus manual-only", () =>
@@ -1448,7 +1460,7 @@ it.layer(
     }),
   );
 
-  it.effect.skipIf(!symlinksSupported || windowsHost)(
+  it.effect.skipIf(!symlinksSupported)(
     "switches to pnpm updates when the real path lives in pnpm's global store",
     () =>
       Effect.gen(function* () {
@@ -1974,7 +1986,7 @@ it.layer(
       }),
   );
 
-  it.effect.skipIf(!symlinksSupported || windowsHost)(
+  it.effect.skipIf(!symlinksSupported)(
     "prefers npm ownership over the Node keg the package lives under",
     () =>
       Effect.gen(function* () {
@@ -2713,41 +2725,36 @@ it.layer(
     { skip: !symlinksSupported || windowsHost },
   );
 
-  it.effect.skipIf(!symlinksSupported || windowsHost)(
-    "updates Yarn global installs with yarn",
-    () =>
-      Effect.gen(function* () {
-        const tempDir = yield* makeTempDir("t3-yarn-capabilities");
-        const link = linkIntoPackage(tempDir, "package-tool", [
-          ".config",
-          "yarn",
-          "global",
-          "node_modules",
-          "@example",
-          "package-tool",
-        ]);
+  it.effect.skipIf(!symlinksSupported)("updates Yarn global installs with yarn", () =>
+    Effect.gen(function* () {
+      const tempDir = yield* makeTempDir("t3-yarn-capabilities");
+      const link = linkIntoPackage(tempDir, "package-tool", [
+        ".config",
+        "yarn",
+        "global",
+        "node_modules",
+        "@example",
+        "package-tool",
+      ]);
 
-        const capabilities = yield* resolveProviderMaintenanceCapabilitiesEffect(
-          packageToolUpdate,
-          {
-            binaryPath: link,
-            env: { PATH: "" },
-          },
-        ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn));
+      const capabilities = yield* resolveProviderMaintenanceCapabilitiesEffect(packageToolUpdate, {
+        binaryPath: link,
+        env: { PATH: "" },
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn));
 
-        expect(capabilities.update).toMatchObject({
-          command: "yarn global add @example/package-tool@latest",
-          lockKey: "yarn-global",
-        });
-        expect(makeTargetedProviderUpdateAction(capabilities, "2.0.0")?.args).toEqual([
-          "global",
-          "add",
-          "@example/package-tool@2.0.0",
-        ]);
-      }),
+      expect(capabilities.update).toMatchObject({
+        command: "yarn global add @example/package-tool@latest",
+        lockKey: "yarn-global",
+      });
+      expect(makeTargetedProviderUpdateAction(capabilities, "2.0.0")?.args).toEqual([
+        "global",
+        "add",
+        "@example/package-tool@2.0.0",
+      ]);
+    }),
   );
 
-  it.effect.skipIf(!symlinksSupported || windowsHost)(
+  it.effect.skipIf(!symlinksSupported)(
     "updates Volta installs only when Volta has the package",
     () =>
       Effect.gen(function* () {

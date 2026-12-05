@@ -544,8 +544,7 @@ describe("source file scroll", () => {
           clickCount: 1,
         });
 
-      // Dragging from x+20 (Linux font) or x+140 (Windows font) moves only the caret.
-      const startX = direction === "up" ? startRect.left + 100 : startRect.left + 2;
+      const startX = direction === "up" ? startRect.left + 140 : startRect.left + 2;
       // The editor records the drag anchor on the press's selectionchange; drag only after it.
       const anchored = new Promise((resolve) =>
         document.addEventListener("selectionchange", resolve, { once: true }),

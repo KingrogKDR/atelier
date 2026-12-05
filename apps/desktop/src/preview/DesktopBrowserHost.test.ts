@@ -8,8 +8,6 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as NodeEvents from "node:events";
-import * as NodeOS from "node:os";
-import * as NodePath from "node:path";
 
 import * as DesktopBrowserHost from "./DesktopBrowserHost.ts";
 
@@ -34,9 +32,11 @@ const decodeCdpMessage = Schema.decodeUnknownSync(
 );
 const key = { threadId: "thread-1", tabId: "tab-1" };
 
+/** A host whose client already draws `key` at full detail, so its screenshots go out at once. */
 const makeDrawnHost = Effect.tap(DesktopBrowserHost.make, (host) =>
   Effect.sync(() => host.setCaptureDrawn(key, true)),
 );
+/** Sends a page command whose id the fake debugger records as it receives it. */
 const command = (
   host: DesktopBrowserHost.DesktopBrowserHost["Service"],
   id: number,
@@ -53,12 +53,14 @@ const command = (
 const makeDebuggee = (
   options: {
     readonly deferFocus?: boolean;
+    /** The guest is still loading its first page. */
     readonly loading?: boolean;
     /** Like a guest of a hidden window: it answers a capture only once Electron captures it. */
     readonly drawsOnlyWhenCaptured?: () => boolean;
     /** Electron's capture of this guest never settles. */
     readonly capturesStall?: () => boolean;
     readonly refuse?: (method: string, sessionId: string | undefined) => boolean;
+    /** Answers a command at once with this value, unless it returns undefined. */
     readonly answer?: (method: string, sessionId: string | undefined) => unknown;
   } = {},
 ) => {
@@ -133,9 +135,13 @@ const makeDebuggee = (
     },
     failLoad: (code: number) =>
       webContents.emit("did-fail-load", {}, code, "Failed", "http://localhost/", true),
+    /** Ids of the commands the debugger received, in order. */
     sent,
+    /** Methods of the same commands, in order. */
     methods,
+    /** Sessions of the same commands, in order; undefined for the page. */
     sessionIds,
+    /** Refuses the pending command the debugger received with this id. */
     refuse: (id: number) => rejects[sent.indexOf(id)]?.(),
     focusEmulation,
     nativeCaptures: () => nativeCaptures,
@@ -157,6 +163,12 @@ const takeEvents = (host: DesktopBrowserHost.DesktopBrowserHost["Service"], coun
     Effect.map((lines) => lines.map((line) => decodeEvent(new TextDecoder().decode(line)))),
   );
 
+/**
+ * Ids of the replies the host sends, in order. A screenshot's reply leaves after its turn
+ * has passed on, so by then the next waiting screenshot, if any, has been sent. Subscribe
+ * before sending commands: a new subscriber releases the tab's relay. Screencast frames
+ * go to `frames` by the session they were sent to.
+ */
 const watchReplies = (
   host: DesktopBrowserHost.DesktopBrowserHost["Service"],
   frames: Array<string | undefined> = [],
@@ -178,6 +190,7 @@ const watchReplies = (
     return replies;
   });
 
+/** Whether the client should paint the guest, each time that changes. */
 const watchPainting = (host: DesktopBrowserHost.DesktopBrowserHost["Service"]) =>
   Effect.gen(function* () {
     const painting: Array<boolean> = [];
@@ -368,6 +381,7 @@ describe("DesktopBrowserHost", () => {
         debuggee.releaseFirst();
         expect(yield* Queue.take(replies)).toBe(1);
 
+        // A client that never draws, such as a hidden window, only delays the capture.
         host.setCaptureDrawn(key, false);
         yield* command(host, 2, "Page.captureScreenshot");
         yield* settle;
@@ -398,6 +412,7 @@ describe("DesktopBrowserHost", () => {
       expect(yield* Queue.take(replies)).toBe(1);
       expect(debuggee.nativeCaptures()).toBe(1);
 
+      // A wait that settles within a frame is never prodded.
       yield* command(host, 3, "Page.captureScreenshot");
       yield* settle;
       debuggee.releaseFirst();
@@ -405,6 +420,7 @@ describe("DesktopBrowserHost", () => {
       yield* TestClock.adjust("1 second");
       expect(debuggee.nativeCaptures()).toBe(1);
 
+      // A long wait is prodded less often as it goes on, once per tick though it holds focus too.
       drawsWhenCaptured = false;
       yield* command(host, 4, "Page.captureScreenshot");
       yield* settle;
@@ -423,6 +439,8 @@ describe("DesktopBrowserHost", () => {
       yield* TestClock.adjust("10 seconds");
       expect(debuggee.nativeCaptures()).toBe(6);
 
+      // A command that outlasts its first prod is painted like a capture, which also unthrottles it.
+      // A wait the agent's turn gave up on is no longer prodded.
       yield* command(host, 5, "Runtime.evaluate");
       yield* settle;
       painting.length = 0;
@@ -473,6 +491,7 @@ describe("DesktopBrowserHost", () => {
       debuggee.navigate();
       expect(debuggee.sent).toEqual([1, 2]);
 
+      // The superseded screenshot answering late must not start a third beside the second.
       debuggee.releaseFirst();
       expect(yield* Queue.take(replies)).toBe(1);
       expect(debuggee.sent).toEqual([1, 2]);
@@ -541,6 +560,7 @@ describe("DesktopBrowserHost", () => {
       host.attach(key, debuggee.tab);
       const replies = yield* watchReplies(host);
 
+      // An evaluation awaiting the page's next frame, which a throttled guest never paints.
       yield* command(host, 1, "Runtime.evaluate");
       yield* settle;
       expect(debuggee.sent).toEqual([1]);
@@ -566,6 +586,7 @@ describe("DesktopBrowserHost", () => {
       yield* TestClock.adjust("1 minute");
       expect(debuggee.focusEmulation).toEqual([true, false]);
 
+      // A command the old document never answers.
       yield* command(host, 2, "Page.captureScreenshot");
       yield* settle;
       expect(debuggee.sent).toEqual([1, 2]);
@@ -603,6 +624,7 @@ describe("DesktopBrowserHost", () => {
       debuggee.navigate();
       debuggee.settleFocus();
       yield* settle;
+      // Two captures in flight would undo the one-at-a-time guard.
       expect(debuggee.sent).toEqual([2]);
     }),
   );
@@ -641,6 +663,7 @@ describe("DesktopBrowserHost", () => {
       // Playwright re-enabling a domain after a reload is not the agent using the tab.
       yield* command(host, 1, "Runtime.enable");
       yield* settle;
+      // The relay resets Runtime before a connection's first enable: answer the disable, then the enable.
       debuggee.release();
       yield* settle;
       debuggee.release();
@@ -673,6 +696,7 @@ describe("DesktopBrowserHost", () => {
       yield* settle;
       debuggee.release();
       yield* settle;
+      // The model thinks between steps; a focus-sensitive menu must not blur meanwhile.
       yield* TestClock.adjust("1 minute");
       expect(debuggee.focusEmulation).toEqual([true]);
 
@@ -693,6 +717,7 @@ describe("DesktopBrowserHost", () => {
           encodeJson({ type: "turn", threadId: key.threadId, active: true }),
         );
 
+        // A screenshot of a hidden guest the server already gave up on.
         yield* command(host, 1, "Page.captureScreenshot");
         yield* settle;
         expect(debuggee.sent).toEqual([1]);
@@ -715,6 +740,7 @@ describe("DesktopBrowserHost", () => {
       const turn = (active: boolean) =>
         host.handleCommandLine(encodeJson({ type: "turn", threadId: key.threadId, active }));
 
+      // The server's own CDP session, evaluating a promise that never settles.
       yield* turn(true);
       yield* raw({ id: 1, method: "Target.attachToTarget", params: { targetId: "GUEST" } });
       expect(yield* Queue.take(replies)).toBe(1);
@@ -724,6 +750,7 @@ describe("DesktopBrowserHost", () => {
       yield* TestClock.adjust("1 minute");
       expect(debuggee.focusEmulation).toEqual([true, false]);
 
+      // A viewer streaming the guest keeps it focused through a turn's end.
       yield* turn(true);
       yield* raw({ id: 3, method: "Target.attachToTarget", params: { targetId: "GUEST" } });
       expect(yield* Queue.take(replies)).toBe(3);
@@ -757,6 +784,7 @@ describe("DesktopBrowserHost", () => {
       expect(yield* Queue.take(replies)).toBe(3);
       expect(painting).toEqual([true]);
 
+      // The agent's screenshot waits its turn; painting lets the abandoned one finish first.
       yield* command(host, 4, "Page.captureScreenshot");
       yield* settle;
       expect(painting).toEqual([true]);
@@ -784,6 +812,7 @@ describe("DesktopBrowserHost", () => {
       const turn = (active: boolean) =>
         host.handleCommandLine(encodeJson({ type: "turn", threadId: key.threadId, active }));
 
+      // The agent's screenshot is abandoned at turn end; a viewer's waits behind it, then leaves.
       yield* turn(true);
       yield* command(host, 1, "Page.captureScreenshot");
       yield* settle;
@@ -800,6 +829,7 @@ describe("DesktopBrowserHost", () => {
       });
       expect(yield* Queue.take(replies)).toBe(4);
 
+      // The agent's answers late; the viewer's is dropped unsent, so nothing is left to paint.
       debuggee.release();
       yield* settle;
       expect(debuggee.sent).toEqual([1]);
@@ -850,6 +880,7 @@ describe("DesktopBrowserHost", () => {
       yield* settle;
       expect(painting).toEqual([true]);
 
+      // The first answers late; the second still goes in turn, painting but holding no focus.
       debuggee.releaseFirst();
       yield* settle;
       expect(debuggee.sent).toEqual([1, 2]);
@@ -969,6 +1000,7 @@ describe("DesktopBrowserHost", () => {
       const raw = (message: Record<string, unknown>) =>
         host.handleCommandLine(encodeJson({ type: "cdp", ...key, message: encodeJson(message) }));
 
+      // A viewer's own CDP session, closed while its still of a hidden guest is pending.
       yield* raw({ id: 1, method: "Target.attachToTarget", params: { targetId: "GUEST" } });
       expect(yield* Queue.take(replies)).toBe(1);
       yield* raw({ id: 2, method: "Page.captureScreenshot", sessionId: "t3-preview-page-1" });
@@ -1007,6 +1039,7 @@ describe("DesktopBrowserHost", () => {
       yield* settle;
       debuggee.release();
       expect(yield* Queue.take(replies)).toBe(4);
+      // The dropped screenshot's error reply leaves as the first frees its turn.
       expect([yield* Queue.take(replies), yield* Queue.take(replies)]).toEqual([3, 2]);
       yield* settle;
       expect(debuggee.sent).toEqual([2]);
@@ -1033,6 +1066,7 @@ describe("DesktopBrowserHost", () => {
       yield* TestClock.adjust("1 minute");
       expect(debuggee.focusEmulation).toEqual([true, false]);
 
+      // A viewer whose connection went away without stopping its screencast.
       yield* command(host, 3, "Page.startScreencast");
       yield* settle;
       debuggee.release();
@@ -1053,6 +1087,7 @@ describe("DesktopBrowserHost", () => {
       const raw = (message: Record<string, unknown>) =>
         host.handleCommandLine(encodeJson({ type: "cdp", ...key, message: encodeJson(message) }));
 
+      // Two viewers, or a viewer and a recording, each on its own session.
       yield* raw({ id: 1, method: "Target.attachToTarget", params: { targetId: "GUEST" } });
       yield* raw({ id: 2, method: "Target.attachToTarget", params: { targetId: "GUEST" } });
       expect([yield* Queue.take(replies), yield* Queue.take(replies)]).toEqual([1, 2]);
@@ -1094,6 +1129,7 @@ describe("DesktopBrowserHost", () => {
           }),
         );
 
+      // No cross-site frame is attached yet.
       yield* move(1);
       yield* settle;
       expect(debuggee.methods).toEqual(["Input.dispatchMouseEvent"]);
@@ -1106,6 +1142,7 @@ describe("DesktopBrowserHost", () => {
       yield* move(2);
       yield* settle;
       expect(debuggee.methods.at(-1)).toBe("Page.getLayoutMetrics");
+      // A lookup that fails leaves the event on the page.
       debuggee.releaseFirst();
       yield* settle;
       expect(debuggee.methods.at(-1)).toBe("Input.dispatchMouseEvent");
@@ -1133,6 +1170,7 @@ describe("DesktopBrowserHost", () => {
   it.effect("types into the cross-site frame holding an unfocused guest's focus", () =>
     Effect.gen(function* () {
       const host = yield* makeDrawnHost;
+      // The page's focus is an iframe whose document it cannot read; that frame focuses a field.
       const debuggee = makeDebuggee({
         answer: (method, sessionId) => {
           if (method === "Runtime.evaluate") {
@@ -1249,6 +1287,7 @@ describe("DesktopBrowserHost", () => {
       yield* settle;
       expect(painting).toEqual([true]);
 
+      // The first answers once the guest paints; the queued one then takes its turn.
       debuggee.release();
       yield* settle;
       expect(debuggee.sent).toEqual([1, 2, 3]);
@@ -1275,6 +1314,7 @@ describe("DesktopBrowserHost", () => {
       yield* settle;
       expect(painting).toEqual([true]);
 
+      // The page loads a new document, which also frees the screenshot turn.
       debuggee.navigate();
       expect(painting).toEqual([true, false]);
       yield* command(host, 2, "Page.captureScreenshot");
@@ -1290,6 +1330,7 @@ describe("DesktopBrowserHost", () => {
       yield* settle;
       expect(painting).toEqual([true, false, true, false, true]);
 
+      // The guest detaches; a replacement starts with no screenshot pending.
       const replacement = makeDebuggee();
       host.attach(key, replacement.tab);
       expect(painting).toEqual([true, false, true, false, true, false]);
@@ -1405,6 +1446,7 @@ describe("DesktopBrowserHost", () => {
       yield* settle;
       expect(frames).toContain("t3-preview-page-1");
 
+      // A refused replacement leaves the session's running stream, shared with another session.
       yield* raw({ id: 4, method: "Target.attachToTarget", params: { targetId: "GUEST" } });
       expect(yield* Queue.take(replies)).toBe(4);
       yield* raw({
@@ -1456,6 +1498,7 @@ describe("DesktopBrowserHost", () => {
       yield* raw({ id: 4, method: "Page.startScreencast", sessionId: "t3-preview-page-2" });
       yield* settle;
       debuggee.release();
+      // Streamers go without stopping, such as viewers that closed.
       yield* raw({
         id: 5,
         method: "Target.detachFromTarget",
@@ -1487,6 +1530,7 @@ describe("DesktopBrowserHost", () => {
 
       yield* raw({ id: 1, method: "Target.attachToTarget", params: { targetId: "GUEST" } });
       expect(yield* Queue.take(replies)).toBe(1);
+      // The start waits on focus emulation while the viewer closes.
       yield* raw({ id: 2, method: "Page.startScreencast", sessionId: "t3-preview-page-1" });
       yield* raw({
         id: 3,
@@ -1511,7 +1555,6 @@ describe("DesktopBrowserHost", () => {
       const debuggee = makeDebuggee();
       host.attach(key, debuggee.tab);
       const replies = yield* watchReplies(host);
-      const downloadPath = NodePath.join(NodeOS.tmpdir(), "srv-downloads");
       const paths: Array<string> = [];
       const item = {
         setSavePath: (path: string) => void paths.push(path),
@@ -1526,7 +1569,7 @@ describe("DesktopBrowserHost", () => {
           message: encodeJson({
             id: 1,
             method: "Browser.setDownloadBehavior",
-            params: { behavior: "allowAndName", downloadPath },
+            params: { behavior: "allowAndName", downloadPath: "/srv/downloads" },
           }),
         }),
       );
@@ -1536,7 +1579,7 @@ describe("DesktopBrowserHost", () => {
       debuggee.emit("Page.downloadWillBegin", { guid: "guid-1", suggestedFilename: "r.csv" });
       expect(host.placeDownload(makeDebuggee().tab.webContents, item)).toBe(false);
       expect(host.placeDownload(debuggee.tab.webContents, item)).toBe(true);
-      expect(paths).toEqual([NodePath.join(downloadPath, "guid-1")]);
+      expect(paths).toEqual(["/srv/downloads/guid-1"]);
       expect(host.placeDownload(debuggee.tab.webContents, item)).toBe(false);
     }),
   );
@@ -1595,6 +1638,7 @@ describe("DesktopBrowserHost", () => {
       ] as const) {
         yield* command(host, 4, "Runtime.evaluate");
         expect(led()).toBe(true);
+        // The viewer's pointer only passes over the page the agent drives.
         yield* viewer(5, "Input.dispatchMouseEvent", "mouseMoved");
         yield* viewer(6, "Input.dispatchMouseEvent", "mouseWheel");
         expect(led()).toBe(true);
@@ -1629,6 +1673,7 @@ describe("DesktopBrowserHost", () => {
       yield* raw({ id: 1, method: "Target.attachToTarget", params: { targetId: "GUEST" } });
       yield* settle;
 
+      // A viewer's own session and the page's, as a person and an agent send them.
       yield* raw({
         id: 10,
         method: "Input.dispatchKeyEvent",
@@ -1641,6 +1686,7 @@ describe("DesktopBrowserHost", () => {
       expect(debuggee.methods).toEqual([]);
       expect(refusals).toEqual([10, 11, 12]);
 
+      // The page stays readable meanwhile, and input resumes once the annotation ends.
       yield* command(host, 20, "DOM.getDocument");
       yield* settle;
       expect(debuggee.methods).toEqual(["DOM.getDocument"]);
@@ -1673,6 +1719,7 @@ describe("DesktopBrowserHost", () => {
       );
       yield* Effect.yieldNow;
 
+      // Waiting for the guest to take focus.
       yield* command(host, 1, "Input.dispatchMouseEvent");
       yield* settle;
       expect(debuggee.methods).toEqual([]);
@@ -1682,6 +1729,7 @@ describe("DesktopBrowserHost", () => {
       expect(debuggee.methods).toEqual([]);
       expect(refusals).toEqual([1]);
 
+      // Waiting behind an earlier pointer event the guest has not answered.
       annotating = false;
       yield* command(host, 2, "Input.dispatchMouseEvent");
       yield* command(host, 3, "Input.dispatchMouseEvent");
@@ -1718,6 +1766,7 @@ describe("DesktopBrowserHost", () => {
             message: encodeJson({ id: 1, method: "Target.setAutoAttach" }),
           }),
         );
+        // The command's reply and the page announcement.
         yield* Queue.takeN(events, 2);
       }
 

@@ -31,6 +31,7 @@ function processHandle(input: {
   readonly stdout?: string;
   readonly stderr?: string;
   readonly exitCode?: number;
+  /** Holds stdout and the exit back until it completes, like a CLI slow to answer. */
   readonly answered?: Effect.Effect<void>;
 }) {
   const answered = input.answered ?? Effect.void;
@@ -112,6 +113,7 @@ const piRpcProcess = (
     });
   });
 
+/** Makes the extension-free launch exit before answering, like launch args naming an extension provider. */
 const exitsWithoutExtensions = Symbol("exitsWithoutExtensions");
 
 // Text generation lists models with --no-extensions, so its inventory can differ.
@@ -228,18 +230,12 @@ describe("PiProvider", () => {
   ] as const)("gives `pi --version` 10 s when it $label", (row) =>
     Effect.gen(function* () {
       const spawned: Array<string> = [];
-      const versionRequested = yield* Deferred.make<void>();
       const spawner = ChildProcessSpawner.make((command) => {
         const args = ChildProcess.isStandardCommand(command) ? command.args : [];
         spawned.push(args.join(" "));
         return Effect.succeed(
           args.includes("--version")
-            ? processHandle({
-                stdout: "pi 0.84.3\n",
-                answered: Deferred.succeed(versionRequested, undefined).pipe(
-                  Effect.andThen(Effect.sleep(row.versionDelay)),
-                ),
-              })
+            ? processHandle({ stdout: "pi 0.84.3\n", answered: Effect.sleep(row.versionDelay) })
             : processHandle({ stderr: "RPC startup failed", exitCode: 1 }),
         );
       });
@@ -247,7 +243,6 @@ describe("PiProvider", () => {
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.forkChild,
       );
-      yield* Deferred.await(versionRequested);
       yield* TestClock.adjust("10 seconds");
       const snapshot = yield* Fiber.join(fiber);
       assert.equal(snapshot.status, row.status);

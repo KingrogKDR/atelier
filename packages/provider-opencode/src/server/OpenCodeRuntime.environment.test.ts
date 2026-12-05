@@ -3,7 +3,6 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Path from "effect/Path";
 
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
@@ -39,23 +38,18 @@ describe("startOpenCodeServerProcess", () => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-opencode-password-" });
+      const binaryPath = path.join(tempDir, "opencode");
       const receivedPath = path.join(tempDir, "received");
-      const scriptPath = path.join(tempDir, "opencode.js");
-      const onWindows = HostProcess.Platform.defaultValue() === "win32";
-      const binaryPath = onWindows ? path.join(tempDir, "opencode.cmd") : scriptPath;
       yield* fs.writeFileString(
-        scriptPath,
+        binaryPath,
         [
-          `#!${process.execPath}`,
-          `require("node:fs").writeFileSync(${JSON.stringify(receivedPath)}, process.env.OPENCODE_SERVER_PASSWORD);`,
-          'console.log("opencode server listening on http://127.0.0.1:4096");',
+          "#!/bin/sh",
+          `printf %s "$OPENCODE_SERVER_PASSWORD" > "${receivedPath}"`,
+          'echo "opencode server listening on http://127.0.0.1:4096"',
           "",
         ].join("\n"),
       );
-      yield* fs.chmod(scriptPath, 0o755);
-      if (onWindows) {
-        yield* fs.writeFileString(binaryPath, `@"${process.execPath}" "%~dp0opencode.js" %*\r\n`);
-      }
+      yield* fs.chmod(binaryPath, 0o755);
 
       const server = yield* OpenCodeRuntime.OpenCodeRuntime.pipe(
         Effect.flatMap((runtime) =>
@@ -63,7 +57,7 @@ describe("startOpenCodeServerProcess", () => {
             binaryPath,
             directory: tempDir,
             port: 4096,
-            environment: { ...process.env, OPENCODE_SERVER_PASSWORD: "" },
+            environment: { PATH: process.env.PATH, OPENCODE_SERVER_PASSWORD: "" },
             verify: () => Effect.succeed("1.0.0"),
           }),
         ),

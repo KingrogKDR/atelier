@@ -141,6 +141,7 @@ const certificateError = (
   return { guest, event, callback, trusted: Deferred.await(decision) };
 };
 
+/** Answers the certificate prompt with its "Trust…" button. */
 const trustCertificateButton = (options: Electron.MessageBoxOptions): number => {
   const index = (options.buttons ?? []).findIndex((label) => label.startsWith("Trust"));
   assert.notStrictEqual(index, -1, "the certificate prompt should offer to trust");
@@ -159,10 +160,10 @@ describe("BrowserSession", () => {
         clearCache: vi.fn(() => Promise.resolve()),
         clearStorageData: vi.fn(() => Promise.resolve()),
         closeAllConnections: vi.fn(() => Promise.resolve()),
-        // Like Electron, only a `persist:` partition has storage on disk, in a folder without the prefix.
+        // Like Electron, only a `persist:` partition has storage on disk.
         storagePath:
           storage.root !== "" && partition.startsWith("persist:")
-            ? `${storage.root}/Partitions/${partition.slice("persist:".length)}`
+            ? `${storage.root}/Partitions/${partition}`
             : null,
         getUserAgent: vi.fn(() => "Mozilla/5.0 Electron/41.5.0 t3code/0.0.27"),
         setPermissionRequestHandler: vi.fn(),
@@ -460,6 +461,7 @@ describe("BrowserSession", () => {
         `https://allowed.test wants to ${description}`,
       );
       assert.deepStrictEqual(showMessageBox.mock.calls[0]?.[0].buttons, ["Allow", "Block"]);
+      // Enter must not accept a prompt the page raised while the user was typing.
       assert.strictEqual(showMessageBox.mock.calls[0]?.[0].defaultId, 1);
 
       assert.isTrue(yield* requestPermission("https://allowed.test/other"));
@@ -578,6 +580,7 @@ describe("BrowserSession", () => {
         showMessageBox.mock.calls[1]?.[0].message,
         "https://second.test wants to use your camera and microphone",
       );
+      // Only the microphone is blocked, so the message does not send the user looking for Camera.
       assert.strictEqual(
         showMessageBox.mock.calls[2]?.[0].message,
         "macOS blocked T3 Code from using your microphone",
@@ -658,11 +661,13 @@ describe("BrowserSession", () => {
       assert.isFalse(yield* requestCamera());
       assert.strictEqual(showMessageBox.mock.calls.length, 1);
 
+      // Clearing lets the user reconsider a block...
       yield* browserSessions.clearCookies([partition]);
       assert.isTrue(yield* requestCamera());
       assert.isTrue(checkCamera());
       assert.strictEqual(showMessageBox.mock.calls.length, 2);
 
+      // ...and revokes an approval, including one cleared outside clearCookies.
       yield* browserSessions.cookiesCleared(browserSession as unknown as Electron.Session);
       assert.isFalse(checkCamera());
       assert.isFalse(yield* requestCamera());
@@ -723,6 +728,7 @@ describe("BrowserSession", () => {
       const checkCamera = (): boolean =>
         checkHandler(null, "media", "https://page.test", { mediaType: "video" }) as boolean;
 
+      // The user answers Allow only after cookies were cleared.
       const asked = yield* Deferred.make<void>();
       const answer = Promise.withResolvers<number>();
       showMessageBox.mockReset();
@@ -817,9 +823,11 @@ describe("BrowserSession", () => {
       assert.isTrue(yield* first.trusted);
       assert.strictEqual(showMessageBox.mock.calls.length, 1);
 
+      // The approval covers this origin, port, and certificate in this profile.
       const again = certificateError(browserSession, { url: "https://localhost:18443/other" });
       assert.isTrue(yield* again.trusted);
       assert.strictEqual(showMessageBox.mock.calls.length, 1);
+      // Its sockets reach the same TLS endpoint, and cannot ask on their own.
       const socket = certificateError(browserSession, {
         url: "wss://localhost:18443/hmr",
         isMainFrame: false,
@@ -866,6 +874,7 @@ describe("BrowserSession", () => {
       assert.isTrue(yield* certificateError(browserSession, { url }).trusted);
       assert.strictEqual(showMessageBox.mock.calls.length, 1);
 
+      // A failed storage clear still forgets the approvals the user asked to clear.
       browserSession!.clearStorageData.mockRejectedValueOnce(new Error("disk busy"));
       const failure = yield* browserSessions.clearCookies([partition]).pipe(Effect.flip);
       assert.strictEqual(failure._tag, "BrowserSessionStorageClearError");
@@ -894,6 +903,7 @@ describe("BrowserSession", () => {
       });
       const { persistent, incognito } = yield* approve.pipe(Effect.provide(layer));
 
+      // A restarted app gets fresh Session objects and reads approvals from disk.
       sessions.clear();
       appListeners.clear();
       yield* Effect.gen(function* () {
@@ -961,6 +971,7 @@ describe("BrowserSession", () => {
         (guest: NodeEvents.EventEmitter) => guest.emit("destroyed"),
       ]) {
         showMessageBox.mockReset();
+        // Answering "Trust" as the tab leaves must not approve the certificate.
         showMessageBox.mockImplementation(
           (options) =>
             new Promise((resolve) =>
@@ -981,6 +992,7 @@ describe("BrowserSession", () => {
   it.effect("does not trust a certificate whose approval cannot be saved", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
+      // A file where the profile directory should be makes every write fail.
       const root = yield* fileSystem.makeTempDirectoryScoped();
       yield* fileSystem.writeFileString(`${root}/Partitions`, "");
       storage.root = root;
@@ -994,6 +1006,7 @@ describe("BrowserSession", () => {
       showMessageBox.mockImplementation(trustCertificateButton);
       assert.isFalse(yield* certificateError(browserSession, { url }).trusted);
       assert.strictEqual(showErrorBox.mock.calls.length, 1);
+      // Nothing was trusted for this run either, so the next visit asks again.
       showMessageBox.mockReset();
       showMessageBox.mockReturnValue(1);
       assert.isFalse(yield* certificateError(browserSession, { url }).trusted);
@@ -1009,6 +1022,7 @@ describe("BrowserSession", () => {
       const partition = yield* browserSessions.getPartition("scope-a");
       yield* browserSessions.getSession("scope-a");
       const browserSession = sessions.get(partition);
+      // What a clear whose removal failed leaves behind: memory forgot, the file did not.
       const file = `${browserSession!.storagePath}/t3code-certificate-approvals.json`;
       yield* fileSystem.makeDirectory(browserSession!.storagePath!, { recursive: true });
       yield* fileSystem.writeFileString(

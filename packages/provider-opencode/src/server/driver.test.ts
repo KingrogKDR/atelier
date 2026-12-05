@@ -117,6 +117,7 @@ const openCode2Model = (providerID: string, id: string, name: string) => ({
   enabled: true,
   limit: { context: 1000000, output: 65536 },
 });
+// Serves one machine catalog everywhere plus extra models for the project directory.
 const makeOpenCode2ProjectInstance = (
   projectCatalog: "listed" | "models-unavailable" | "providers-unavailable",
 ) =>
@@ -778,6 +779,7 @@ it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
       });
     return {
       skillNames,
+      /** Opens a project OpenCode has not loaded: T3 reads, then OpenCode ends the scan. */
       open: (cwd: string) =>
         Effect.gen(function* () {
           skillsRead = yield* Deferred.make<void>();
@@ -788,6 +790,7 @@ it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
           yield* TestClock.adjust("10 seconds");
           return (yield* Fiber.join(read)).skills.map((skill) => skill.name);
         }),
+      /** A skill appears in OpenCode; returns the first cwd T3 is asked to rescan, if any. */
       addSkill: (cwd: string) =>
         Effect.gen(function* () {
           const leftover = yield* instance.workspaceRescans!.pipe(
@@ -816,25 +819,22 @@ it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
 
   it.effect("rescans a directory when OpenCode adds a skill after its scan", () =>
     Effect.gen(function* () {
-      const work = NodePath.resolve("/work");
       const server = yield* makeLateSkillServer;
-      assert.notInclude(yield* server.open(work), "review");
+      assert.notInclude(yield* server.open("/work"), "review");
 
-      assert.deepStrictEqual(yield* server.addSkill(work), Option.some(work));
-      assert.include(yield* server.skillNames(work), "review");
+      assert.deepStrictEqual(yield* server.addSkill("/work"), Option.some("/work"));
+      assert.include(yield* server.skillNames("/work"), "review");
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   );
 
   it.effect("rescans for a skill added after the server's event stream drops", () =>
     Effect.gen(function* () {
-      const work = NodePath.resolve("/work");
-      const other = NodePath.resolve("/work/other");
       const server = yield* makeLateSkillServer;
-      yield* server.open(work);
+      yield* server.open("/work");
       yield* server.dropEvents;
-      yield* server.open(other);
+      yield* server.open("/work/other");
 
-      assert.deepStrictEqual(yield* server.addSkill(other), Option.some(other));
+      assert.deepStrictEqual(yield* server.addSkill("/work/other"), Option.some("/work/other"));
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   );
 

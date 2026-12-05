@@ -1,5 +1,4 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Private Unix sockets exercise the real compositor transport.
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
@@ -39,8 +38,6 @@ let focused: typeof window | null;
 let windows: (typeof window)[];
 let capturePath: string | undefined;
 let version: string;
-// Niri is a Linux compositor reached over a Unix socket path, which Windows cannot bind to a temp file.
-const itOnUnixSocket = it.skipIf(HostProcess.Platform.defaultValue() === "win32");
 const send = (socket: NodeNet.Socket, value: unknown) => socket.write(`${JSON.stringify(value)}\n`);
 
 beforeEach(async () => {
@@ -109,33 +106,28 @@ afterEach(async () => {
   await NodeFSP.rm(directory, { recursive: true, force: true });
 });
 
-itOnUnixSocket(
-  "selects the native adapter without needing a portal or GNOME extension",
-  async () => {
-    expect(await getLinuxCaptureSupport("com.t3tools.T3Code")).toEqual({
-      linuxBackend: "niri",
-      linuxFeedbackAvailable: false,
-    });
-    const snapshot = await captureLinuxWindow("com.t3tools.T3Code");
-    expect(snapshot?.png).toEqual(png);
-    expect(snapshot?.window).toMatchObject({
-      processId: 123,
-      title: "Editor",
-      accessibilityBoundsReliable: false,
-    });
-    expect(calls).toContainEqual({
-      Action: {
-        ScreenshotWindow: { id: 42, path: capturePath, write_to_disk: true, show_pointer: false },
-      },
-    });
-    expect(snapshot?.feedback?.animationStarted).toBe(false);
-    expect(
-      await NodeFSP.stat(NodePath.dirname(capturePath!)).catch(() => undefined),
-    ).toBeUndefined();
-  },
-);
+it("selects the native adapter without needing a portal or GNOME extension", async () => {
+  expect(await getLinuxCaptureSupport("com.t3tools.T3Code")).toEqual({
+    linuxBackend: "niri",
+    linuxFeedbackAvailable: false,
+  });
+  const snapshot = await captureLinuxWindow("com.t3tools.T3Code");
+  expect(snapshot?.png).toEqual(png);
+  expect(snapshot?.window).toMatchObject({
+    processId: 123,
+    title: "Editor",
+    accessibilityBoundsReliable: false,
+  });
+  expect(calls).toContainEqual({
+    Action: {
+      ScreenshotWindow: { id: 42, path: capturePath, write_to_disk: true, show_pointer: false },
+    },
+  });
+  expect(snapshot?.feedback?.animationStarted).toBe(false);
+  expect(await NodeFSP.stat(NodePath.dirname(capturePath!)).catch(() => undefined)).toBeUndefined();
+});
 
-itOnUnixSocket("does not activate T3 until requested, then matches PID and title", async () => {
+it("does not activate T3 until requested, then matches PID and title", async () => {
   const snapshot = await captureNiriWindow(socketPath);
   expect(calls.some((call) => typeof call !== "string" && call.Action.FocusWindow)).toBe(false);
   windows = [
@@ -147,7 +139,7 @@ itOnUnixSocket("does not activate T3 until requested, then matches PID and title
   expect(calls).toContainEqual({ Action: { FocusWindow: { id: 3 } } });
 });
 
-itOnUnixSocket("waits for the restored T3 window to map instead of polling", async () => {
+it("waits for the restored T3 window to map instead of polling", async () => {
   const snapshot = await captureNiriWindow(socketPath);
   const original = handler;
   handler = async (request, socket) => {
@@ -161,13 +153,13 @@ itOnUnixSocket("waits for the restored T3 window to map instead of polling", asy
   expect(calls).toContainEqual({ Action: { FocusWindow: { id: 4 } } });
 });
 
-itOnUnixSocket("rejects ambiguous activation targets", async () => {
+it("rejects ambiguous activation targets", async () => {
   const snapshot = await captureNiriWindow(socketPath);
   windows = [1, 2].map((id) => ({ ...window, id, pid: process.pid, title: "T3 Code" }));
   await expect(snapshot.feedback!.activate("T3 Code")).rejects.toThrow("More than one");
 });
 
-itOnUnixSocket("cancels pending activation when capture feedback is closed", async () => {
+it("cancels pending activation when capture feedback is closed", async () => {
   const snapshot = await captureNiriWindow(socketPath);
   const started = Promise.withResolvers<void>();
   const original = handler;
@@ -182,23 +174,20 @@ itOnUnixSocket("cancels pending activation when capture feedback is closed", asy
   expect(calls.some((call) => typeof call !== "string" && call.Action.FocusWindow)).toBe(false);
 });
 
-itOnUnixSocket(
-  "does not attach accessibility identity if the captured window changed",
-  async () => {
-    windows = [{ ...window, title: "Different document" }];
-    const snapshot = await captureNiriWindow(socketPath);
-    expect(snapshot.png).toEqual(png);
-    expect(snapshot.window).toBeUndefined();
-  },
-);
+it("does not attach accessibility identity if the captured window changed", async () => {
+  windows = [{ ...window, title: "Different document" }];
+  const snapshot = await captureNiriWindow(socketPath);
+  expect(snapshot.png).toEqual(png);
+  expect(snapshot.window).toBeUndefined();
+});
 
-itOnUnixSocket("fails without a focused window rather than taking the screen", async () => {
+it("fails without a focused window rather than taking the screen", async () => {
   focused = null;
   await expect(captureNiriWindow(socketPath)).rejects.toThrow("no focused window");
   expect(capturePath).toBeUndefined();
 });
 
-itOnUnixSocket("rejects compositor errors and cleans up its temporary image", async () => {
+it("rejects compositor errors and cleans up its temporary image", async () => {
   const original = handler;
   handler = async (request, socket) => {
     if (typeof request !== "string" && request.Action.ScreenshotWindow) {
@@ -210,23 +199,17 @@ itOnUnixSocket("rejects compositor errors and cleans up its temporary image", as
   expect(await NodeFSP.stat(NodePath.dirname(capturePath!)).catch(() => undefined)).toBeUndefined();
 });
 
-itOnUnixSocket.each(["24.11", "25.05", "unknown"])(
-  "rejects unsupported Niri version %s",
-  async (value) => {
-    version = value;
-    await expect(checkNiriCaptureSupport(socketPath)).rejects.toThrow("25.11 or newer");
-  },
-);
+it.each(["24.11", "25.05", "unknown"])("rejects unsupported Niri version %s", async (value) => {
+  version = value;
+  await expect(checkNiriCaptureSupport(socketPath)).rejects.toThrow("25.11 or newer");
+});
 
-itOnUnixSocket.each(["25.11", "26.04", "niri 26.04 (abc)"])(
-  "accepts Niri version %s",
-  async (value) => {
-    version = value;
-    await checkNiriCaptureSupport(socketPath);
-  },
-);
+it.each(["25.11", "26.04", "niri 26.04 (abc)"])("accepts Niri version %s", async (value) => {
+  version = value;
+  await checkNiriCaptureSupport(socketPath);
+});
 
-itOnUnixSocket.each(["garbage\n", "x".repeat(4 * 1024 * 1024 + 1)])(
+it.each(["garbage\n", "x".repeat(4 * 1024 * 1024 + 1)])(
   "bounds malformed compositor replies",
   async (reply) => {
     handler = async (_request, socket) => {
@@ -236,14 +219,14 @@ itOnUnixSocket.each(["garbage\n", "x".repeat(4 * 1024 * 1024 + 1)])(
   },
 );
 
-itOnUnixSocket("fails promptly when Niri disconnects", async () => {
+it("fails promptly when Niri disconnects", async () => {
   handler = async (_request, socket) => {
     socket.end();
   };
   await expect(checkNiriCaptureSupport(socketPath)).rejects.toThrow("disconnected");
 });
 
-itOnUnixSocket("does not use stale, relative, or sandboxed Niri sockets", () => {
+it("does not use stale, relative, or sandboxed Niri sockets", () => {
   expect(niriSocketPath()).toBe(socketPath);
   expect(niriSocketPath({ XDG_CURRENT_DESKTOP: "GNOME", NIRI_SOCKET: socketPath })).toBeUndefined();
   expect(niriSocketPath({ XDG_CURRENT_DESKTOP: "niri", NIRI_SOCKET: "relative" })).toBeUndefined();

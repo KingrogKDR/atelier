@@ -1,5 +1,4 @@
 import * as NodeNet from "node:net";
-import * as NodeOS from "node:os";
 
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -215,19 +214,10 @@ export const make = () => {
         host !== undefined && (host === "" || isWildcardHost(host))
           ? normalizeHostname(host)
           : undefined;
-      // Windows lets a wildcard bind succeed beside a listener on one LAN address, so check those too.
       if (
         preferred > 0 &&
         (yield* isPortAvailableForHost(preferred, host)) &&
-        (wildcardHost === undefined ||
-          ((yield* canListenOnHost(preferred, wildcardHost)) &&
-            !(yield* Effect.forEach(
-              Object.values(NodeOS.networkInterfaces())
-                .flatMap((entries) => entries ?? [])
-                .filter((entry) => entry.family === "IPv4" && !entry.internal),
-              (entry) => hasListenerOnHost(preferred, entry.address),
-              { concurrency: "unbounded" },
-            )).some(Boolean)))
+        (wildcardHost === undefined || (yield* canListenOnHost(preferred, wildcardHost)))
       ) {
         return preferred;
       }
