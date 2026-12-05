@@ -1568,7 +1568,7 @@ describe("DesktopWindow", () => {
             webPreferences.preload,
             (yield* Path.Path).join("/repo/apps/desktop/dist-electron", "preview-pick-preload.cjs"),
           );
-        }).pipe(Effect.provide(layer), Effect.provide(NodeServices.layer));
+        }).pipe(Effect.provide(Layer.merge(layer, NodeServices.layer)));
       }),
   );
 
