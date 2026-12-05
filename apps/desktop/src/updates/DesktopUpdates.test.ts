@@ -78,7 +78,6 @@ const stableUpdateInfo = (
   };
 };
 
-// Subscribes before emitting, so the state the emit publishes is the one awaited, not a scheduler yield.
 const nextPublishedState = (emit: () => void) =>
   Effect.gen(function* () {
     const updates = yield* DesktopUpdates.DesktopUpdates;
@@ -682,7 +681,6 @@ describe("DesktopUpdates", () => {
         yield* flushCallbacks;
         assert.isTrue(result.completed);
         assert.equal((yield* updates.getState).downloadedVersion, "1.2.4");
-        // Remote requests treat a published error after their own check as final.
         assert.notInclude(
           harness.sentStates.map((state) => state.status),
           "error",
@@ -756,7 +754,12 @@ describe("DesktopUpdates", () => {
 
         const downloaded = yield* updates.download;
         assert.isTrue(downloaded.completed);
-        const destination = `${harness.homeDirectory}/Downloads/T3-Code-1.2.4-x64.dmg`;
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const destination = environment.path.join(
+          harness.homeDirectory,
+          "Downloads",
+          "T3-Code-1.2.4-x64.dmg",
+        );
         assert.deepEqual(harness.dmgDownloads, [
           { url: "http://localhost:4141/T3-Code-1.2.4-x64.dmg", destination, sha512: "x64dmg" },
         ]);
@@ -927,7 +930,6 @@ describe("DesktopUpdates", () => {
         assert.deepEqual(markersAtStop, [
           environment.path.join(environment.baseDir, "runtime", DESKTOP_UPDATE_RESTART_MARKER_FILE),
         ]);
-        // SSH launchers wait on this until the replacement backend publishes its runtime.
         assert.deepEqual(JSON.parse(inProgressAtStop ?? "null"), {
           startedAt: 1_000,
           expiresAt: 61_000,
@@ -1237,7 +1239,6 @@ describe("DesktopUpdates", () => {
       Effect.gen(function* () {
         const updates = yield* DesktopUpdates.DesktopUpdates;
         yield* updates.configure;
-        // A backed-out switch's download keeps reporting progress until it finishes.
         harness.emit("download-progress", { percent: 40 });
         yield* flushCallbacks;
         harness.emit("update-downloaded", { version: "1.2.4-nightly.20261027.1" });
@@ -1262,7 +1263,6 @@ describe("DesktopUpdates", () => {
         yield* updates.setChannel("latest");
         yield* updates.check("remote-update", { allowDowngrade: true });
 
-        // Back on its own Stable track the build never needs an older release.
         assert.deepEqual(harness.checkAllowedDowngrade.slice(before), [true, false, true]);
         assert.isFalse(harness.allowDowngrade());
       }),
@@ -1415,7 +1415,6 @@ describe("DesktopUpdates", () => {
         assert.isTrue(state.canRetry);
         assert.deepEqual(state.trackMismatch, { buildChannel: "latest" });
 
-        // A later failure has its own reason, so the mismatch must not stay attached to it.
         const failed = yield* nextPublishedState(() =>
           harness.emit("error", new Error("background updater failure")),
         );
@@ -1596,7 +1595,6 @@ describe("DesktopUpdates under a managed policy", () => {
 
   it.effect("updates from the administrator's feed", () => {
     const harness = makeHarness({
-      // Any user can set the mock flag; it must not redirect a managed feed.
       env: { T3CODE_DESKTOP_MOCK_UPDATES: "true" },
       policy: managed({ feedUrl: "https://updates.example.com/t3code" }),
     });
@@ -1670,7 +1668,6 @@ describe("DesktopUpdates under a managed policy", () => {
   it.effect("holds a nightly install until its user switches to stable", () => {
     const harness = makeHarness({
       appVersion: "1.2.3-nightly.20261028.1",
-      // A managed app ignores the mock feed, so give it a real one.
       policy: managed({ allowNightly: false, feedUrl: "https://updates.example.com/t3code" }),
     });
 

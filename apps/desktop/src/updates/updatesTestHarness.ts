@@ -283,7 +283,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     path.endsWith(DesktopUpdates.DESKTOP_UPDATE_INSTALL_RECORD_FILE);
   const layerFileSystem = FileSystem.layerNoop({
     readFileString: (path) => {
-      if (options.unsignedMac && path === "/repo/package.json") {
+      if (options.unsignedMac && path.replaceAll("\\", "/") === "/repo/package.json") {
         return Effect.succeed('{"t3codeUnsignedMac":true}');
       }
       const installRecord = isInstallRecord(path)
@@ -305,7 +305,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
       Effect.sync(() => {
         if (isInstallRecord(path)) installRecords.set(path, data);
         else {
-          if (path.endsWith("/desktop-update-restart")) updateRestartMarkers.add(path);
+          if (/[\\/]desktop-update-restart$/.test(path)) updateRestartMarkers.add(path);
           updateMarkerContents.set(path, data);
         }
       }),

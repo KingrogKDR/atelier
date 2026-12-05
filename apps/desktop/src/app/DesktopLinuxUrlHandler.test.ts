@@ -488,7 +488,6 @@ interface ThemeIconRun {
   readonly iconCacheSpawnFails?: boolean;
   readonly iconCacheStalled?: boolean;
   readonly iconCacheStarted?: Deferred.Deferred<void>;
-  // Stands in for gtk-update-icon-cache rewriting the cache on success.
   readonly onIconCacheRefresh?: Effect.Effect<void>;
 }
 
@@ -605,7 +604,10 @@ const iconCacheRuns = (run: ThemeIconRun) =>
   run.commands.filter(({ command }) => command === "gtk-update-icon-cache").length;
 
 it.layer(NodeServices.layer)("DesktopLinuxUrlHandler theme icons", (it) => {
-  it.effect("installs both app id spellings without creating an icon cache", () =>
+  // The two app id spellings differ only in case, so they are one file on a Windows filesystem.
+  const itCaseSensitive = it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32");
+
+  itCaseSensitive("installs both app id spellings without creating an icon cache", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -634,7 +636,7 @@ it.layer(NodeServices.layer)("DesktopLinuxUrlHandler theme icons", (it) => {
     }),
   );
 
-  it.effect("replaces same-length stale icons and refreshes an existing cache once", () =>
+  itCaseSensitive("replaces same-length stale icons and refreshes an existing cache once", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;

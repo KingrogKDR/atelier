@@ -103,19 +103,23 @@ describe("electron development launcher", () => {
     assert.notInclude(script, "node_modules/electron");
   });
 
-  it("restores execute permissions on an unchanged launcher", () => {
-    const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-launcher-"));
-    const launcherPath = NodePath.join(directory, "launcher");
-    try {
-      writeDevelopmentLauncherScript(launcherPath, "/runtime/Electron");
-      NodeFS.chmodSync(launcherPath, 0o644);
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- Windows files have no POSIX execute bit.
+  it.skipIf(NodeOS.platform() === "win32")(
+    "restores execute permissions on an unchanged launcher",
+    () => {
+      const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-launcher-"));
+      const launcherPath = NodePath.join(directory, "launcher");
+      try {
+        writeDevelopmentLauncherScript(launcherPath, "/runtime/Electron");
+        NodeFS.chmodSync(launcherPath, 0o644);
 
-      assert.isFalse(writeDevelopmentLauncherScript(launcherPath, "/runtime/Electron"));
-      assert.equal(NodeFS.statSync(launcherPath).mode & 0o777, 0o755);
-    } finally {
-      NodeFS.rmSync(directory, { recursive: true, force: true });
-    }
-  });
+        assert.isFalse(writeDevelopmentLauncherScript(launcherPath, "/runtime/Electron"));
+        assert.equal(NodeFS.statSync(launcherPath).mode & 0o777, 0o755);
+      } finally {
+        NodeFS.rmSync(directory, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 // Supply inert imports so the real startup runs without launching Electron or signalling processes.
@@ -238,7 +242,6 @@ it("dev supervisor stops Electron and exits once its parent process goes away", 
   await clock.advance(5_000);
   assert.deepEqual(appSignals, [], "supervisor stopped Electron while its parent was alive");
 
-  // The launching process died without signalling us; the OS reparented the supervisor.
   ppid = 1;
   await clock.advance(5_000);
 
