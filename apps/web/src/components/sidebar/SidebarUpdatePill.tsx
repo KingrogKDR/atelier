@@ -455,6 +455,7 @@ function SidebarUpdateControl() {
           currentMachines={everything.machines}
           local={local}
           icon={statusIcon}
+          {...(state?.installsFromDiskImage ? { installsFromDiskImage: true as const } : {})}
           {...(run.localVersion === null && action === "install" && window.desktopBridge
             ? {
                 onRestart: async () => {
